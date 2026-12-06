@@ -1,0 +1,14 @@
+{
+  "block.warzonedrop.drop_console": "Пульт управления высадкой (Warzone)",
+  "item.warzonedrop.drop_console": "Пульт управления высадкой (Warzone)",
+  "item.warzonedrop.drop_tablet": "Тактический планшет высадки",
+  "entity.warzonedrop.drop_plane": "Транспортник C-130 (Высадка)",
+  "entity.warzonedrop.cutscene_camera": "Камера катсцены",
+  "subtitle.warzonedrop.engine_roar": "Рёв двигателей C-130",
+  "subtitle.warzonedrop.prop_pulse": "Гул турбовинтов",
+  "subtitle.warzonedrop.ramp_open": "Открытие грузовой рампы",
+  "subtitle.warzonedrop.red_beep": "Сигнал подготовки к прыжку",
+  "subtitle.warzonedrop.green_horn": "Зелёный свет — высадка!",
+  "subtitle.warzonedrop.jump_whoosh": "Прыжок из самолёта",
+  "subtitle.warzonedrop.chute_open": "Раскрытие парашюта"
+}

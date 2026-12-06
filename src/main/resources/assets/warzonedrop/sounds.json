@@ -1,0 +1,65 @@
+{
+  "engine_roar": {
+    "subtitle": "subtitle.warzonedrop.engine_roar",
+    "sounds": [
+      {
+        "name": "minecraft:entity.minecart.riding",
+        "type": "event"
+      }
+    ]
+  },
+  "prop_pulse": {
+    "subtitle": "subtitle.warzonedrop.prop_pulse",
+    "sounds": [
+      {
+        "name": "minecraft:entity.ender_dragon.flap",
+        "type": "event"
+      }
+    ]
+  },
+  "ramp_open": {
+    "subtitle": "subtitle.warzonedrop.ramp_open",
+    "sounds": [
+      {
+        "name": "minecraft:block.piston.extend",
+        "type": "event"
+      }
+    ]
+  },
+  "red_beep": {
+    "subtitle": "subtitle.warzonedrop.red_beep",
+    "sounds": [
+      {
+        "name": "minecraft:block.note_block.bit",
+        "type": "event"
+      }
+    ]
+  },
+  "green_horn": {
+    "subtitle": "subtitle.warzonedrop.green_horn",
+    "sounds": [
+      {
+        "name": "minecraft:block.beacon.activate",
+        "type": "event"
+      }
+    ]
+  },
+  "jump_whoosh": {
+    "subtitle": "subtitle.warzonedrop.jump_whoosh",
+    "sounds": [
+      {
+        "name": "minecraft:entity.phantom.flap",
+        "type": "event"
+      }
+    ]
+  },
+  "chute_open": {
+    "subtitle": "subtitle.warzonedrop.chute_open",
+    "sounds": [
+      {
+        "name": "minecraft:item.armor.equip_elytra",
+        "type": "event"
+      }
+    ]
+  }
+}

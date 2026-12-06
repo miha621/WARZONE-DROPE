@@ -1,0 +1,14 @@
+{
+  "block.warzonedrop.drop_console": "Warzone Drop Control Console",
+  "item.warzonedrop.drop_console": "Warzone Drop Control Console",
+  "item.warzonedrop.drop_tablet": "Tactical Drop Tablet",
+  "entity.warzonedrop.drop_plane": "C-130 Drop Plane",
+  "entity.warzonedrop.cutscene_camera": "Cutscene Camera",
+  "subtitle.warzonedrop.engine_roar": "C-130 Engines Roaring",
+  "subtitle.warzonedrop.prop_pulse": "Turboprop Hum",
+  "subtitle.warzonedrop.ramp_open": "Cargo Ramp Lowering",
+  "subtitle.warzonedrop.red_beep": "Jump Prep Signal",
+  "subtitle.warzonedrop.green_horn": "Green Light — Drop!",
+  "subtitle.warzonedrop.jump_whoosh": "Leap from Plane",
+  "subtitle.warzonedrop.chute_open": "Parachute Deployed"
+}
