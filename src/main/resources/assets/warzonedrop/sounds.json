@@ -3,8 +3,44 @@
     "subtitle": "subtitle.warzonedrop.engine_roar",
     "sounds": [
       {
-        "name": "minecraft:entity.minecart.riding",
-        "type": "event"
+        "name": "warzonedrop:c130_engine_loop",
+        "stream": false
+      }
+    ]
+  },
+  "cabin_hum": {
+    "subtitle": "subtitle.warzonedrop.cabin_hum",
+    "sounds": [
+      {
+        "name": "warzonedrop:c130_cabin_hum",
+        "stream": false
+      }
+    ]
+  },
+  "gas_mask_on": {
+    "subtitle": "subtitle.warzonedrop.gas_mask_on",
+    "sounds": [
+      {
+        "name": "warzonedrop:gas_mask_on",
+        "stream": false
+      }
+    ]
+  },
+  "gas_mask_off": {
+    "subtitle": "subtitle.warzonedrop.gas_mask_off",
+    "sounds": [
+      {
+        "name": "warzonedrop:gas_mask_off",
+        "stream": false
+      }
+    ]
+  },
+  "green_horn": {
+    "subtitle": "subtitle.warzonedrop.green_horn",
+    "sounds": [
+      {
+        "name": "warzonedrop:warzone_green_horn",
+        "stream": false
       }
     ]
   },
@@ -31,15 +67,6 @@
     "sounds": [
       {
         "name": "minecraft:block.note_block.bit",
-        "type": "event"
-      }
-    ]
-  },
-  "green_horn": {
-    "subtitle": "subtitle.warzonedrop.green_horn",
-    "sounds": [
-      {
-        "name": "minecraft:block.beacon.activate",
         "type": "event"
       }
     ]

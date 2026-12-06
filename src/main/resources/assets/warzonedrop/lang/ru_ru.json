@@ -35,5 +35,9 @@
   "subtitle.warzonedrop.uav_online": "БПЛА в воздухе",
   "subtitle.warzonedrop.ping_mark": "Тактическая метка",
   "subtitle.warzonedrop.buy_confirm": "Покупка на станции",
-  "subtitle.warzonedrop.self_revive_use": "Применение самореанимации"
+  "subtitle.warzonedrop.self_revive_use": "Применение самореанимации",
+  "key.warzonedrop.self_revive": "Самореанимация (удерживать при нокауте)",
+  "subtitle.warzonedrop.cabin_hum": "Гул фюзеляжа C-130",
+  "subtitle.warzonedrop.gas_mask_on": "Надевание противогаза",
+  "subtitle.warzonedrop.gas_mask_off": "Снятие противогаза"
 }
