@@ -1,6 +1,6 @@
 {
-  "block.warzonedrop.drop_console": "Warzone Drop Control Console",
-  "item.warzonedrop.drop_console": "Warzone Drop Control Console",
+  "block.warzonedrop.drop_console": "Warzone Tactical Command Desk",
+  "item.warzonedrop.drop_console": "Warzone Tactical Command Desk",
   "block.warzonedrop.zone_generator": "Gas Zone Generator",
   "item.warzonedrop.zone_generator": "Gas Zone Generator",
   "block.warzonedrop.buy_station": "Warzone Buy Station",
@@ -39,5 +39,9 @@
   "key.warzonedrop.self_revive": "Self-Revive (hold while downed)",
   "subtitle.warzonedrop.cabin_hum": "C-130 Cabin Hum",
   "subtitle.warzonedrop.gas_mask_on": "Gas Mask Equipped",
-  "subtitle.warzonedrop.gas_mask_off": "Gas Mask Removed"
+  "subtitle.warzonedrop.gas_mask_off": "Gas Mask Removed",
+  "entity.warzonedrop.extraction_heli": "Victory Extraction Helicopter",
+  "key.warzonedrop.revive_ally": "Revive Downed Teammate (hold)",
+  "subtitle.warzonedrop.heli_rotor": "Extraction Helicopter Rotors",
+  "subtitle.warzonedrop.victory_fanfare": "Warzone Victory!"
 }

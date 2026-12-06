@@ -178,5 +178,23 @@
         "type": "event"
       }
     ]
+  },
+  "heli_rotor": {
+    "subtitle": "subtitle.warzonedrop.heli_rotor",
+    "sounds": [
+      {
+        "name": "warzonedrop:heli_rotor_loop",
+        "stream": false
+      }
+    ]
+  },
+  "victory_fanfare": {
+    "subtitle": "subtitle.warzonedrop.victory_fanfare",
+    "sounds": [
+      {
+        "name": "warzonedrop:victory_fanfare",
+        "stream": false
+      }
+    ]
   }
 }

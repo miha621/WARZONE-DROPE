@@ -1,6 +1,6 @@
 {
-  "block.warzonedrop.drop_console": "Пульт управления высадкой (Warzone)",
-  "item.warzonedrop.drop_console": "Пульт управления высадкой (Warzone)",
+  "block.warzonedrop.drop_console": "Командный стол с компьютером (Warzone)",
+  "item.warzonedrop.drop_console": "Командный стол с компьютером (Warzone)",
   "block.warzonedrop.zone_generator": "Генератор газовой зоны",
   "item.warzonedrop.zone_generator": "Генератор газовой зоны",
   "block.warzonedrop.buy_station": "Станция покупок (Warzone)",
@@ -39,5 +39,9 @@
   "key.warzonedrop.self_revive": "Самореанимация (удерживать при нокауте)",
   "subtitle.warzonedrop.cabin_hum": "Гул фюзеляжа C-130",
   "subtitle.warzonedrop.gas_mask_on": "Надевание противогаза",
-  "subtitle.warzonedrop.gas_mask_off": "Снятие противогаза"
+  "subtitle.warzonedrop.gas_mask_off": "Снятие противогаза",
+  "entity.warzonedrop.extraction_heli": "Вертолёт эвакуации (Победа)",
+  "key.warzonedrop.revive_ally": "Поднять союзника (удерживать рядом)",
+  "subtitle.warzonedrop.heli_rotor": "Рёв винтов вертолёта эвакуации",
+  "subtitle.warzonedrop.victory_fanfare": "Победа в Королевской Битве!"
 }
