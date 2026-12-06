@@ -28,10 +28,10 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Транспортник C-130 (Warzone v2.1.0):
- * - Идеально плавное движение и интерполяция (prevRampOpen, prevPitchDeg, защита от рывков lerpTo).
- * - Настройки скорости, высоты, дистанции и времени погрузки БЕЗ искусственных ограничений.
- * - Непрерывный реалистичный звук двигателей Warzone и гул фюзеляжа воспроизводятся на клиенте.
+ * Транспортник C-130 (Warzone v2.4.0):
+ * - Идеально плавный полёт на клиенте (60-240 FPS): lerpTo НЕ дёргает позицию между кадрами,
+ *   а плавная коррекция и монотонный clientPhaseTicks гарантируют нулевые микрофризы и рывки
+ *   как в кат-сцене, так и во время свободного полёта над картой!
  */
 public class DropPlaneEntity extends Entity {
     public static final int PHASE_BOARDING = 0;
@@ -62,11 +62,19 @@ public class DropPlaneEntity extends Entity {
     private static final EntityDataAccessor<Boolean> AUTO_PARACHUTE = SynchedEntityData.defineId(DropPlaneEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> MISSILE_ENTITY_ID = SynchedEntityData.defineId(DropPlaneEntity.class, EntityDataSerializers.INT);
 
-    // Клиентские плавные переменные для 60-240 FPS рендера без дёрганий
+    // Клиентские плавные переменные для 60-240 FPS рендера без сетевых рывков
     public float prevRampOpen = 0.0F;
     public float smoothRampOpen = 0.0F;
     public float prevPitchDeg = 0.0F;
     public float smoothPitchDeg = 0.0F;
+    public float prevClientPhaseTicks = 0.0F;
+    public float clientPhaseTicks = 0.0F;
+    private int lastClientPhase = -1;
+
+    // Буфер серверной позиции из lerpTo — применяется ТОЛЬКО плавно внутри tick()!
+    private boolean hasServerPos = false;
+    private double serverSyncX, serverSyncY, serverSyncZ;
+    private float serverSyncYaw;
 
     private final List<UUID> pendingParticipants = new ArrayList<>();
     private int flyOffTicks = 0;
@@ -85,7 +93,6 @@ public class DropPlaneEntity extends Entity {
         this.entityData.set(START_Z, (float) start.z);
         this.entityData.set(END_X, (float) end.x);
         this.entityData.set(END_Z, (float) end.z);
-        // Только безопасный минимум > 0, без искусственного потолка скорости!
         this.entityData.set(SPEED, Math.max(0.1F, speedBlocksPerTick));
         this.entityData.set(AUTO_PARACHUTE, autoParachute);
         this.entityData.set(GREEN_LIGHT, false);
@@ -165,6 +172,10 @@ public class DropPlaneEntity extends Entity {
     public boolean isAutoParachute() { return entityData.get(AUTO_PARACHUTE); }
     public int getMissileEntityId() { return entityData.get(MISSILE_ENTITY_ID); }
 
+    public float getSmoothPhaseTicks(float partialTick) {
+        return Mth.lerp(partialTick, this.prevClientPhaseTicks, this.clientPhaseTicks);
+    }
+
     public Vec3 getFlightDirection() {
         Vec3 diff = getEndPos().subtract(getStartPos());
         Vec3 flat = new Vec3(diff.x, 0.0, diff.z);
@@ -209,22 +220,27 @@ public class DropPlaneEntity extends Entity {
         );
     }
 
-    // Предотвращает рывки и дёрганье от стандартных 3-тиковых сетевых пакетов позиции Minecraft!
+    /**
+     * НИКОГДА не дёргаем позицию самолёта асинхронно между кадрами!
+     * Только сохраняем серверную координату, а применяем мягкую подтяжку внутри tick(),
+     * сохраняя идеально равномерную скорость между xo -> x на 60-240 FPS!
+     */
     @Override
     public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps, boolean teleport) {
-        double distSq = this.position().distanceToSqr(x, y, z);
-        if (distSq > 25.0) {
-            // Крупный телепорт при смене фазы (например, на облачный подход) — переносим чисто без растяжки
+        this.serverSyncX = x;
+        this.serverSyncY = y;
+        this.serverSyncZ = z;
+        this.serverSyncYaw = yRot;
+        this.hasServerPos = true;
+
+        // Только при огромном телепорте смены фазы (>36 блоков) мгновенно переносим без рывка растяжки
+        if (this.position().distanceToSqr(x, y, z) > 36.0 * 36.0) {
             this.setPos(x, y, z);
             this.xo = x;
             this.yo = y;
             this.zo = z;
             this.setYRot(yRot);
             this.yRotO = yRot;
-        } else if (distSq > 0.05) {
-            // Мягкая подстройка без сбивания xo/yo/zo
-            this.setPosRaw(Mth.lerp(0.25, this.getX(), x), Mth.lerp(0.25, this.getY(), y), Mth.lerp(0.25, this.getZ(), z));
-            this.setYRot(Mth.rotLerp(0.25F, this.getYRot(), yRot));
         }
     }
 
@@ -236,19 +252,52 @@ public class DropPlaneEntity extends Entity {
         this.zo = this.getZ();
         this.yRotO = this.getYRot();
 
-        // Плавная интерполяция угла рампы и тангажа каждый тик
-        this.prevRampOpen = this.smoothRampOpen;
-        this.smoothRampOpen = Mth.lerp(0.32F, this.smoothRampOpen, getRampOpen());
-        this.prevPitchDeg = this.smoothPitchDeg;
-        this.smoothPitchDeg = Mth.lerp(0.25F, this.smoothPitchDeg, getPitchDeg());
-
         int phase = getPhase();
 
+        // Плавный монотонный счётчик фазы на клиенте (без зависаний и скачков +2 от сетевого джиттера!)
+        if (this.level().isClientSide) {
+            int syncedTicks = getPhaseTicks();
+            if (phase != lastClientPhase) {
+                lastClientPhase = phase;
+                clientPhaseTicks = syncedTicks;
+                prevClientPhaseTicks = syncedTicks;
+                // При переходе в PHASE_APPROACH синхронизируем стартовую точку сразу
+                if (phase == PHASE_APPROACH && hasServerPos) {
+                    this.setPos(serverSyncX, serverSyncY, serverSyncZ);
+                    this.xo = serverSyncX;
+                    this.yo = serverSyncY;
+                    this.zo = serverSyncZ;
+                    this.setYRot(serverSyncYaw);
+                    this.yRotO = serverSyncYaw;
+                }
+            } else {
+                prevClientPhaseTicks = clientPhaseTicks;
+                clientPhaseTicks += 1.0F;
+                float drift = syncedTicks - clientPhaseTicks;
+                if (Math.abs(drift) > 4.0F) {
+                    clientPhaseTicks += drift * 0.25F;
+                }
+            }
+        }
+
+        // Плавная интерполяция угла рампы и тангажа
+        this.prevRampOpen = this.smoothRampOpen;
+        this.smoothRampOpen = Mth.lerp(0.28F, this.smoothRampOpen, getRampOpen());
+        this.prevPitchDeg = this.smoothPitchDeg;
+        this.smoothPitchDeg = Mth.lerp(0.22F, this.smoothPitchDeg, getPitchDeg());
+
         if (phase == PHASE_BOARDING) {
-            // Стоит на земле
+            if (this.level().isClientSide && hasServerPos) {
+                this.setPos(
+                        Mth.lerp(0.25, this.getX(), serverSyncX),
+                        Mth.lerp(0.25, this.getY(), serverSyncY),
+                        Mth.lerp(0.25, this.getZ(), serverSyncZ)
+                );
+                this.setYRot(Mth.rotLerp(0.25F, this.getYRot(), serverSyncYaw));
+            }
         } else if (phase == PHASE_TAKEOFF) {
-            float t = Mth.clamp(getPhaseTicks() / (float) TAKEOFF_DURATION, 0.0F, 1.0F);
-            // Гладкая S-кривая ускорения и набора высоты
+            float pT = this.level().isClientSide ? clientPhaseTicks : getPhaseTicks();
+            float t = Mth.clamp(pT / (float) TAKEOFF_DURATION, 0.0F, 1.0F);
             float ease = t * t * (3.0F - 2.0F * t);
             double yawRad = Math.toRadians(this.getYRot());
             Vec3 fwd = new Vec3(-Math.sin(yawRad), 0.0, Math.cos(yawRad));
@@ -256,17 +305,30 @@ public class DropPlaneEntity extends Entity {
             double climb = t > 0.25F ? Math.pow((t - 0.25F) / 0.75F, 1.55) * 1.65 : 0.0;
             this.setPos(this.getX() + fwd.x * spd, this.getY() + climb, this.getZ() + fwd.z * spd);
         } else if (phase == PHASE_MISSILE_CUTSCENE) {
-            // Держим невидимый/высотный борт с игроками над точкой бункера/удара, чтобы чанки ракеты и бункера 100% были прогружены!
             Entity mEnt = this.level().getEntity(getMissileEntityId());
             if (mEnt instanceof GasMissileEntity m) {
                 this.setPos(m.getX(), Math.max(this.entityData.get(START_Y), m.getY() + 65.0), m.getZ());
             }
         } else {
+            // Идеально равномерный крейсерский полёт вдоль маршрута (как в кат-сцене, так и в игре!)
             Vec3 dir = getFlightDirection();
             float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z));
             this.setYRot(yaw);
-            Vec3 next = this.position().add(dir.scale(getFlightSpeed()));
-            this.setPos(next.x, this.entityData.get(START_Y), next.z);
+            double nx = this.getX() + dir.x * getFlightSpeed();
+            double ny = this.entityData.get(START_Y);
+            double nz = this.getZ() + dir.z * getFlightSpeed();
+
+            // На клиенте мягко компенсируем только заметное расхождение с сервером (никогда не тянем назад на 1-тиковый пинг!)
+            if (this.level().isClientSide && hasServerPos) {
+                double errX = serverSyncX - nx;
+                double errZ = serverSyncZ - nz;
+                double errSq = errX * errX + errZ * errZ;
+                if (errSq > 16.0) {
+                    nx += errX * 0.12;
+                    nz += errZ * 0.12;
+                }
+            }
+            this.setPos(nx, ny, nz);
         }
 
         if (!this.level().isClientSide) {
@@ -278,7 +340,6 @@ public class DropPlaneEntity extends Entity {
         int pTicks = getPhaseTicks() + 1;
         this.entityData.set(PHASE_TICKS, pTicks);
 
-        // Инверсионный след от 4 двигателей
         if (phase != PHASE_MISSILE_CUTSCENE && this.tickCount % 2 == 0) {
             for (double rx : new double[]{-12.0, -6.6, 6.6, 12.0}) {
                 Vec3 eng = localToWorld(rx, 2.55, -0.8);
@@ -298,7 +359,7 @@ public class DropPlaneEntity extends Entity {
                         boardPlayer(sp);
                     } else if (left % 20 == 0 && left > 0) {
                         sp.displayClientMessage(Component.literal(
-                                String.format("§e[ПОГРУЗКА НА C-130] §fЗайдите на рампу! Взлёт через §a%d сек.", left / 20)), true);
+                                String.format("§e[ПОГРУЗКА НА C-130] §fЗайдите на рампу! Старт через §a%d сек.", left / 20)), true);
                     }
                 }
             }
@@ -319,7 +380,6 @@ public class DropPlaneEntity extends Entity {
                     }
                 }
                 this.entityData.set(RAMP_OPEN, 0.0F);
-                // Сразу после окончания погрузки запускаем катсцену пуска ракеты из шахты бункера в центр зоны!
                 spawnGasMissileCutscene(sl);
                 this.entityData.set(PHASE, PHASE_MISSILE_CUTSCENE);
                 this.entityData.set(PHASE_TICKS, 0);
@@ -420,7 +480,7 @@ public class DropPlaneEntity extends Entity {
         sp.fallDistance = 0.0F;
         sp.teleportTo(this.getX(), this.getY() + 0.5, this.getZ());
         sp.startRiding(this, true);
-        sp.displayClientMessage(Component.literal("§a[НА БОРТУ] §fОжидайте взлёта транспортника C-130!"), true);
+        sp.displayClientMessage(Component.literal("§a[НА БОРТУ] §fОжидайте старта высадки!"), true);
     }
 
     private void spawnGasMissileCutscene(ServerLevel sl) {
@@ -429,16 +489,13 @@ public class DropPlaneEntity extends Entity {
         double fallbackX = (start.x + end.x) * 0.5;
         double fallbackZ = (start.z + end.z) * 0.5;
 
-        // Точка взрыва ракеты = ТОЧНЫЙ центр зоны, настроенный в Генераторе зоны!
         double impactX = GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterX : fallbackX;
         double impactZ = GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterZ : fallbackZ;
 
-        // Размещаем шахту бункера в ~115 блоках от центра зоны на поверхности земли
         Vec3 flightDir = getFlightDirection();
         double launchX = impactX - flightDir.x * 75.0 - flightDir.z * 88.0;
         double launchZ = impactZ - flightDir.z * 75.0 + flightDir.x * 88.0;
 
-        // Подгружаем чанки бункера и точки удара для точной высоты поверхности
         sl.getChunk((int) launchX >> 4, (int) launchZ >> 4);
         sl.getChunk((int) impactX >> 4, (int) impactZ >> 4);
 

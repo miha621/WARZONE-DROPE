@@ -36,6 +36,7 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.ComputeFovModifierEvent;
 import net.minecraftforge.client.event.RenderGuiEvent;
+import net.minecraftforge.client.event.RenderGuiOverlayEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.event.TickEvent;
@@ -132,7 +133,7 @@ public class CutsceneAndHudHandler {
         // 2. Самолёт высадки C-130 и бункерная ракета
         if (player.getVehicle() instanceof DropPlaneEntity plane) {
             int phase = plane.getPhase();
-            int pTicks = plane.getPhaseTicks();
+            float pTicks = plane.clientPhaseTicks;
 
             boolean inCutscenePhase = (phase == DropPlaneEntity.PHASE_TAKEOFF
                     || phase == DropPlaneEntity.PHASE_MISSILE_CUTSCENE
@@ -179,6 +180,24 @@ public class CutsceneAndHudHandler {
             }
         }
         return null;
+    }
+
+    /**
+     * Возвращает true в любой кадр любой кат-сцены (взлёт, ракета из бункера, вылет C-130,
+     * грузовой отсек или вертолёт победы), чтобы мгновенно скрывать руки и весь ванильный HUD/хотбар без F1!
+     */
+    private static boolean isAnyCutsceneRunning(Minecraft mc) {
+        if (cutsceneActive) return true;
+        if (mc.player == null || mc.level == null) return false;
+        if (findActiveExtractionHeli(mc) != null) return true;
+        if (mc.player.getVehicle() instanceof DropPlaneEntity plane) {
+            int p = plane.getPhase();
+            return p == DropPlaneEntity.PHASE_TAKEOFF
+                    || p == DropPlaneEntity.PHASE_MISSILE_CUTSCENE
+                    || p == DropPlaneEntity.PHASE_APPROACH
+                    || p == DropPlaneEntity.PHASE_CARGO_BAY_INTRO;
+        }
+        return false;
     }
 
     private static void manageVehicleSounds(Minecraft mc, LocalPlayer player) {
@@ -256,7 +275,7 @@ public class CutsceneAndHudHandler {
         }
 
         int phase = heli.getPhase();
-        int pTicks = heli.getPhaseTicks();
+        float pTicks = heli.clientPhaseTicks;
         boolean phaseChanged = (!cutsceneActive || lastPhase != (100 + phase));
         Vec3 camPos;
         Vec3 lookTarget;
@@ -287,7 +306,7 @@ public class CutsceneAndHudHandler {
         applySmoothCutsceneCamera(mc, camPos, lookTarget, 0.0F, shake, heli.tickCount, phaseChanged);
     }
 
-    private static void updatePlaneCutsceneCamera(Minecraft mc, DropPlaneEntity plane, int phase, int pTicks) {
+    private static void updatePlaneCutsceneCamera(Minecraft mc, DropPlaneEntity plane, int phase, float pTicks) {
         if (cameraDummy == null || cameraDummy.level() != mc.level) {
             cameraDummy = new CutsceneCameraEntity(ModEntities.CUTSCENE_CAMERA.get(), mc.level);
         }
@@ -336,16 +355,23 @@ public class CutsceneAndHudHandler {
                 lookTarget = plane.position();
             }
         } else if (phase == DropPlaneEntity.PHASE_APPROACH) {
+            // Плавный кинематографический пролёт камеры по широкой дуге перед носом и крылом C-130!
             float t = smoothstep(pTicks / (float) DropPlaneEntity.APPROACH_DURATION);
-            camPos = plane.localToWorld(Mth.lerp(t, 13.0, -9.5), Mth.lerp(t, 0.4, 4.2), Mth.lerp(t, 26.5, 14.0));
-            lookTarget = plane.localToWorld(0.0, 2.0, 2.5);
-            baseRoll = 4.0F * (1.0F - t * 0.4F);
-            shake = 0.40F;
+            double arcAngle = Mth.lerp(t, -0.58, 0.42);
+            double radius = Mth.lerp(t, 29.0, 17.5);
+            double localRight = Math.sin(arcAngle) * radius;
+            double localFwd = Math.cos(arcAngle) * radius;
+            double localUp = Mth.lerp(t, 0.6, 4.4) + Math.sin(t * Math.PI) * 1.1;
+            camPos = plane.localToWorld(localRight, localUp, localFwd);
+            lookTarget = plane.localToWorld(0.0, 2.1, 2.2);
+            baseRoll = Mth.lerp(t, 3.8F, -2.2F);
+            shake = 0.22F;
         } else {
+            // Плавное скольжение камеры внутри грузового отсека вдоль строя бойцов к открывающейся рампе
             float t = smoothstep(pTicks / (float) DropPlaneEntity.CARGO_INTRO_DURATION);
-            camPos = plane.localToWorld(Mth.sin(t * (float) Math.PI) * 0.22, Mth.lerp(t, 2.25, 1.85), Mth.lerp(t, 4.6, 0.6));
+            camPos = plane.localToWorld(Mth.sin(t * (float) Math.PI) * 0.18, Mth.lerp(t, 2.22, 1.82), Mth.lerp(t, 4.6, 0.55));
             lookTarget = plane.localToWorld(0.0, Mth.lerp(t, 1.45, 0.85), -8.5);
-            shake = 0.26F;
+            shake = 0.16F;
         }
 
         applySmoothCutsceneCamera(mc, camPos, lookTarget, baseRoll, shake, plane.tickCount, phaseJustChanged);
@@ -426,9 +452,17 @@ public class CutsceneAndHudHandler {
     }
 
     // От 1-го лица во время самореанимации рисуем 3D-шприц, который резко втыкается вниз в ногу!
+    // Скрываем весь стандартный HUD (хотбар, жизни, голод, опыт, прицел, броня) во время любой кат-сцены — как F1!
+    @SubscribeEvent
+    public static void onRenderGuiOverlayPre(RenderGuiOverlayEvent.Pre event) {
+        if (isAnyCutsceneRunning(Minecraft.getInstance())) {
+            event.setCanceled(true);
+        }
+    }
+
     @SubscribeEvent
     public static void onRenderHand(RenderHandEvent event) {
-        if (cutsceneActive) {
+        if (isAnyCutsceneRunning(Minecraft.getInstance())) {
             event.setCanceled(true);
             return;
         }
@@ -693,7 +727,7 @@ public class CutsceneAndHudHandler {
             int leftSec = Math.max(0, (plane.getBoardingMaxTicks() - plane.getPhaseTicks() + 19) / 20);
             g.drawCenteredString(mc.font, "§a[НА БОРТУ C-130] §fПогрузка отряда — старт через §e" + leftSec + "с", w / 2, 24, 0xFFFFFF);
         } else if (phase == DropPlaneEntity.PHASE_MISSILE_CUTSCENE) {
-            int pTicks = plane.getPhaseTicks();
+            float pTicks = plane.clientPhaseTicks;
             if (pTicks < GasMissileEntity.SILO_OPEN_TICKS + 18) {
                 g.drawString(mc.font, "§c⚠ ШАХТА БУНКЕРА ОТКРЫТА: §fПУСК БАЛЛИСТИЧЕСКОЙ РАКЕТЫ!", 18, yBase, 0xFFFFFF);
                 g.drawString(mc.font, "§eЦЕЛЬ: НАСТРОЕННЫЙ ЦЕНТР ГАЗОВОЙ ЗОНЫ...", 18, yBase + 14, 0xFFFFFF);

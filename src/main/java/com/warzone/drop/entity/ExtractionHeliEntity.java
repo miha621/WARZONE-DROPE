@@ -54,6 +54,8 @@ public class ExtractionHeliEntity extends Entity {
 
     public float prevRopeExtend = 0.0F, smoothRopeExtend = 0.0F;
     public float prevPitchDeg = 0.0F, smoothPitchDeg = 0.0F;
+    public float clientPhaseTicks = 0.0F;
+    private int lastClientPhase = -1;
 
     private final List<UUID> winnerUuids = new ArrayList<>();
     private Vec3 groundReturnPos = Vec3.ZERO;
@@ -140,14 +142,10 @@ public class ExtractionHeliEntity extends Entity {
 
     @Override
     public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps, boolean teleport) {
-        double dSq = this.position().distanceToSqr(x, y, z);
-        if (dSq > 25.0) {
+        if (this.position().distanceToSqr(x, y, z) > 40.0 * 40.0) {
             this.setPos(x, y, z);
             this.xo = x; this.yo = y; this.zo = z;
             this.setYRot(yRot); this.yRotO = yRot;
-        } else if (dSq > 0.04) {
-            this.setPosRaw(Mth.lerp(0.25, this.getX(), x), Mth.lerp(0.25, this.getY(), y), Mth.lerp(0.25, this.getZ(), z));
-            this.setYRot(Mth.rotLerp(0.25F, this.getYRot(), yRot));
         }
     }
 
@@ -165,7 +163,18 @@ public class ExtractionHeliEntity extends Entity {
         this.smoothPitchDeg = Mth.lerp(0.20F, this.smoothPitchDeg, getPitchDeg());
 
         int phase = getPhase();
-        int pTicks = getPhaseTicks();
+        int syncedTicks = getPhaseTicks();
+        if (this.level().isClientSide) {
+            if (phase != lastClientPhase) {
+                lastClientPhase = phase;
+                clientPhaseTicks = syncedTicks;
+            } else {
+                clientPhaseTicks += 1.0F;
+                float drift = syncedTicks - clientPhaseTicks;
+                if (Math.abs(drift) > 4.0F) clientPhaseTicks += drift * 0.25F;
+            }
+        }
+        float pTicks = this.level().isClientSide ? clientPhaseTicks : syncedTicks;
 
         if (phase == PHASE_APPROACH) {
             float t = Mth.clamp(pTicks / (float) APPROACH_TICKS, 0.0F, 1.0F);
@@ -173,7 +182,7 @@ public class ExtractionHeliEntity extends Entity {
             this.setPos(pos.x, pos.y, pos.z);
         } else if (phase == PHASE_ROPE_PICKUP) {
             Vec3 hover = getHoverPos();
-            double bob = Math.sin(this.tickCount * 0.14) * 0.22;
+            double bob = Math.sin(this.tickCount * 0.12) * 0.22;
             this.setPos(hover.x, hover.y + bob, hover.z);
         } else {
             float t = Mth.clamp(pTicks / (float) DEPARTURE_TICKS, 0.0F, 1.0F);

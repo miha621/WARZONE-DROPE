@@ -70,10 +70,16 @@ public class DropPlaneRenderer extends EntityRenderer<DropPlaneEntity> {
         poseStack.pushPose();
         // Выравниваем локальную ось +Z модели строго вдоль направления полёта самолёта
         poseStack.mulPose(Axis.YP.rotationDegrees(-yaw));
-        // Лёгкое покачивание крыльями в полёте
-        float smoothPitch = Mth.lerp(partialTick, entity.prevPitchDeg, entity.smoothPitchDeg);
+        // Живая плавная аэродинамика самолёта в полёте (лёгкое покачивание крыльев и воздушная волна)
+        boolean airborne = entity.getPhase() != DropPlaneEntity.PHASE_BOARDING;
+        if (airborne) {
+            float airWaveY = Mth.sin(time * 0.055F) * 0.16F + Mth.cos(time * 0.095F) * 0.06F;
+            poseStack.translate(0.0F, airWaveY, 0.0F);
+        }
+        float smoothPitch = Mth.lerp(partialTick, entity.prevPitchDeg, entity.smoothPitchDeg)
+                + (airborne ? Mth.sin(time * 0.048F) * 0.55F : 0.0F);
         poseStack.mulPose(Axis.XP.rotationDegrees(smoothPitch));
-        float roll = (entity.getPhase() == DropPlaneEntity.PHASE_BOARDING) ? 0.0F : Mth.sin(time * 0.06F) * 1.1F;
+        float roll = airborne ? (Mth.sin(time * 0.042F) * 1.65F + Mth.cos(time * 0.078F) * 0.45F) : 0.0F;
         poseStack.mulPose(Axis.ZP.rotationDegrees(roll));
 
         VertexConsumer vc = buffer.getBuffer(RenderType.entityCutoutNoCull(PLANE_TEXTURE));
@@ -175,7 +181,8 @@ public class DropPlaneRenderer extends EntityRenderer<DropPlaneEntity> {
             // Вращающиеся 4 лопасти винта
             poseStack.pushPose();
             poseStack.translate(ex, ey, ez + 1.05F);
-            float spin = time * 42.0F + e * 27.0F;
+            float rpm = (entity.getPhase() == DropPlaneEntity.PHASE_BOARDING) ? 18.0F : 54.0F;
+            float spin = time * rpm + e * 27.0F;
             poseStack.mulPose(Axis.ZP.rotationDegrees(spin));
             for (int b = 0; b < 4; b++) {
                 poseStack.mulPose(Axis.ZP.rotationDegrees(90.0F));
