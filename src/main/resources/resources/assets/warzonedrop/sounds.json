@@ -1,0 +1,200 @@
+{
+  "engine_roar": {
+    "subtitle": "subtitle.warzonedrop.engine_roar",
+    "sounds": [
+      {
+        "name": "warzonedrop:c130_engine_loop",
+        "stream": false
+      }
+    ]
+  },
+  "cabin_hum": {
+    "subtitle": "subtitle.warzonedrop.cabin_hum",
+    "sounds": [
+      {
+        "name": "warzonedrop:c130_cabin_hum",
+        "stream": false
+      }
+    ]
+  },
+  "gas_mask_on": {
+    "subtitle": "subtitle.warzonedrop.gas_mask_on",
+    "sounds": [
+      {
+        "name": "warzonedrop:gas_mask_on",
+        "stream": false
+      }
+    ]
+  },
+  "gas_mask_off": {
+    "subtitle": "subtitle.warzonedrop.gas_mask_off",
+    "sounds": [
+      {
+        "name": "warzonedrop:gas_mask_off",
+        "stream": false
+      }
+    ]
+  },
+  "green_horn": {
+    "subtitle": "subtitle.warzonedrop.green_horn",
+    "sounds": [
+      {
+        "name": "warzonedrop:warzone_green_horn",
+        "stream": false
+      }
+    ]
+  },
+  "prop_pulse": {
+    "subtitle": "subtitle.warzonedrop.prop_pulse",
+    "sounds": [
+      {
+        "name": "minecraft:entity.ender_dragon.flap",
+        "type": "event"
+      }
+    ]
+  },
+  "ramp_open": {
+    "subtitle": "subtitle.warzonedrop.ramp_open",
+    "sounds": [
+      {
+        "name": "minecraft:block.piston.extend",
+        "type": "event"
+      }
+    ]
+  },
+  "red_beep": {
+    "subtitle": "subtitle.warzonedrop.red_beep",
+    "sounds": [
+      {
+        "name": "minecraft:block.note_block.bit",
+        "type": "event"
+      }
+    ]
+  },
+  "jump_whoosh": {
+    "subtitle": "subtitle.warzonedrop.jump_whoosh",
+    "sounds": [
+      {
+        "name": "minecraft:entity.phantom.flap",
+        "type": "event"
+      }
+    ]
+  },
+  "chute_open": {
+    "subtitle": "subtitle.warzonedrop.chute_open",
+    "sounds": [
+      {
+        "name": "minecraft:item.armor.equip_elytra",
+        "type": "event"
+      }
+    ]
+  },
+  "missile_launch": {
+    "subtitle": "subtitle.warzonedrop.missile_launch",
+    "sounds": [
+      {
+        "name": "warzonedrop:missile_launch_roar",
+        "stream": false
+      }
+    ]
+  },
+  "missile_explode": {
+    "subtitle": "subtitle.warzonedrop.missile_explode",
+    "sounds": [
+      {
+        "name": "warzonedrop:missile_explosion",
+        "stream": false
+      }
+    ]
+  },
+  "gas_hiss": {
+    "subtitle": "subtitle.warzonedrop.gas_hiss",
+    "sounds": [
+      {
+        "name": "minecraft:block.fire.extinguish",
+        "type": "event"
+      }
+    ]
+  },
+  "filter_break": {
+    "subtitle": "subtitle.warzonedrop.filter_break",
+    "sounds": [
+      {
+        "name": "minecraft:block.glass.break",
+        "type": "event"
+      }
+    ]
+  },
+  "filter_replace": {
+    "subtitle": "subtitle.warzonedrop.filter_replace",
+    "sounds": [
+      {
+        "name": "minecraft:block.iron_trapdoor.close",
+        "type": "event"
+      }
+    ]
+  },
+  "plate_insert": {
+    "subtitle": "subtitle.warzonedrop.plate_insert",
+    "sounds": [
+      {
+        "name": "minecraft:item.armor.equip_iron",
+        "type": "event"
+      }
+    ]
+  },
+  "uav_online": {
+    "subtitle": "subtitle.warzonedrop.uav_online",
+    "sounds": [
+      {
+        "name": "minecraft:block.beacon.power_select",
+        "type": "event"
+      }
+    ]
+  },
+  "ping_mark": {
+    "subtitle": "subtitle.warzonedrop.ping_mark",
+    "sounds": [
+      {
+        "name": "minecraft:block.note_block.bell",
+        "type": "event"
+      }
+    ]
+  },
+  "buy_confirm": {
+    "subtitle": "subtitle.warzonedrop.buy_confirm",
+    "sounds": [
+      {
+        "name": "minecraft:entity.experience_orb.pickup",
+        "type": "event"
+      }
+    ]
+  },
+  "self_revive_use": {
+    "subtitle": "subtitle.warzonedrop.self_revive_use",
+    "sounds": [
+      {
+        "name": "minecraft:item.totem.use",
+        "type": "event"
+      }
+    ]
+  },
+  "heli_rotor": {
+    "subtitle": "subtitle.warzonedrop.heli_rotor",
+    "sounds": [
+      {
+        "name": "warzonedrop:heli_rotor_loop",
+        "stream": false
+      }
+    ]
+  },
+  "victory_fanfare": {
+    "subtitle": "subtitle.warzonedrop.victory_fanfare",
+    "sounds": [
+      {
+        "name": "warzonedrop:victory_fanfare",
+        "stream": false
+      }
+    ]
+  }
+}
