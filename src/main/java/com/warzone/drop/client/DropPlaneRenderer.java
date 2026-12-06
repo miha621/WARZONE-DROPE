@@ -43,6 +43,12 @@ public class DropPlaneRenderer extends EntityRenderer<DropPlaneEntity> {
     private static final float[] UV_GREEN_LIGHT = {0.52F, 0.39F, 0.73F, 0.49F};
     private static final float[] UV_WHITE_LIGHT = {0.77F, 0.26F, 0.98F, 0.36F};
     private static final float[] UV_AMBER_LIGHT = {0.77F, 0.39F, 0.98F, 0.49F};
+    private static final float[][] ENGINES = {
+            {-12.0F, 3.10F, 3.2F},
+            { -6.6F, 3.15F, 4.1F},
+            {  6.6F, 3.15F, 4.1F},
+            { 12.0F, 3.10F, 3.2F}
+    };
 
     public DropPlaneRenderer(EntityRendererProvider.Context ctx) {
         super(ctx);
@@ -55,8 +61,8 @@ public class DropPlaneRenderer extends EntityRenderer<DropPlaneEntity> {
 
     @Override
     public boolean shouldRender(DropPlaneEntity entity, Frustum frustum, double camX, double camY, double camZ) {
-        // Огромный самолёт должен рендериться всегда (в том числе когда камера внутри отсека!)
-        return true;
+        // Не рендерим огромный самолёт, пока идёт кат-сцена ракеты из бункера (экономит GPU!)
+        return entity.getPhase() != DropPlaneEntity.PHASE_MISSILE_CUTSCENE;
     }
 
     @Override
@@ -162,16 +168,10 @@ public class DropPlaneRenderer extends EntityRenderer<DropPlaneEntity> {
         box(poseStack, vc,   8.5F, 3.62F, -0.2F,  17.0F, 4.12F, 3.2F, UV_WING, light);
 
         // 4 мотогондолы турбовинтовых двигателей + быстро вращающиеся 4-лопастные винты!
-        float[][] engines = {
-                {-12.0F, 3.10F, 3.2F},
-                { -6.6F, 3.15F, 4.1F},
-                {  6.6F, 3.15F, 4.1F},
-                { 12.0F, 3.10F, 3.2F}
-        };
-        for (int e = 0; e < engines.length; e++) {
-            float ex = engines[e][0];
-            float ey = engines[e][1];
-            float ez = engines[e][2];
+        for (int e = 0; e < ENGINES.length; e++) {
+            float ex = ENGINES[e][0];
+            float ey = ENGINES[e][1];
+            float ez = ENGINES[e][2];
 
             // Гондола двигателя под крылом
             box(poseStack, vc, ex - 0.72F, ey - 0.65F, ez - 3.6F, ex + 0.72F, ey + 0.65F, ez + 0.65F, UV_ENGINE, light);

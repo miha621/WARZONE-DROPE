@@ -50,6 +50,7 @@ public class GasMissileRenderer extends EntityRenderer<GasMissileEntity> {
     private static final float[] UV_SHAFT         = {0.02F, 0.52F, 0.48F, 0.98F};
     private static final float[] UV_RED_SIREN     = {0.52F, 0.52F, 0.98F, 0.72F};
     private static final float[] UV_IGNITION_GLOW = {0.52F, 0.78F, 0.98F, 0.98F};
+    private static final float[][] SILO_CORNERS = {{-3.4F, -3.4F}, {3.4F, -3.4F}, {-3.4F, 3.4F}, {3.4F, 3.4F}};
 
     public GasMissileRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
     @Override
@@ -70,8 +71,10 @@ public class GasMissileRenderer extends EntityRenderer<GasMissileEntity> {
         int light = Math.max(packedLight, LightTexture.pack(12, 15));
         int bright = LightTexture.FULL_BRIGHT;
 
-        // 1. 3D ПОДЗЕМНАЯ ШАХТА БУНКЕРА
-        renderBunkerSilo(entity, smoothAge, interpEntPos, poseStack, buffer, light);
+        // 1. 3D ПОДЗЕМНАЯ ШАХТА БУНКЕРА (рендерим только пока ракета не взорвалась, экономя GPU!)
+        if (!entity.isExploded()) {
+            renderBunkerSilo(entity, smoothAge, interpEntPos, poseStack, buffer, light);
+        }
 
         if (entity.isExploded()) return;
 
@@ -223,8 +226,7 @@ public class GasMissileRenderer extends EntityRenderer<GasMissileEntity> {
         box(poseStack, vc, -4.65F, 3.65F, -4.65F, -4.35F, 6.8F, -4.35F, UV_SHAFT, light);
 
         boolean blink = ((int) (smoothAge / 5.0F)) % 2 == 0;
-        float[][] corners = {{-3.4F, -3.4F}, {3.4F, -3.4F}, {-3.4F, 3.4F}, {3.4F, 3.4F}};
-        for (float[] c : corners) {
+        for (float[] c : SILO_CORNERS) {
             box(poseStack, vc, c[0] - 0.35F, 1.65F, c[1] - 0.35F, c[0] + 0.35F, 2.55F, c[1] + 0.35F, UV_SHAFT, light);
             if (blink) {
                 box(poseStack, vc, c[0] - 0.28F, 2.55F, c[1] - 0.28F, c[0] + 0.28F, 2.95F, c[1] + 0.28F, UV_RED_SIREN, LightTexture.FULL_BRIGHT);

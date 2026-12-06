@@ -76,6 +76,7 @@ public class DropPlaneEntity extends Entity {
     private double serverSyncX, serverSyncY, serverSyncZ;
     private float serverSyncYaw;
 
+    private static final double[] ENGINE_X_OFFSETS = {-12.0, -6.6, 6.6, 12.0};
     private final List<UUID> pendingParticipants = new ArrayList<>();
     private int flyOffTicks = 0;
 
@@ -331,8 +332,30 @@ public class DropPlaneEntity extends Entity {
             this.setPos(nx, ny, nz);
         }
 
-        if (!this.level().isClientSide) {
+        if (this.level().isClientSide) {
+            tickClientParticles(phase);
+        } else {
             tickServer((ServerLevel) this.level(), phase);
+        }
+    }
+
+    private void tickClientParticles(int phase) {
+        // Лёгкий инверсионный след от винтов раз в 4 тика (без сетевых пакетов и без просадки FPS!)
+        if (phase != PHASE_MISSILE_CUTSCENE && phase != PHASE_BOARDING && this.tickCount % 4 == 0) {
+            for (int i = (this.tickCount / 4) % 2; i < ENGINE_X_OFFSETS.length; i += 2) {
+                Vec3 eng = localToWorld(ENGINE_X_OFFSETS[i], 2.55, -0.8);
+                this.level().addParticle(ParticleTypes.CLOUD, eng.x, eng.y, eng.z, 0.0, 0.0, 0.0);
+            }
+        }
+        // Чистые лёгкие облака перед крыльями при выходе из-за облаков (без тяжёлого кострового дыма!)
+        if (phase == PHASE_APPROACH && clientPhaseTicks < 64.0F && this.tickCount % 3 == 0) {
+            for (int i = 0; i < 2; i++) {
+                double rx = (this.random.nextDouble() - 0.5) * 30.0;
+                double ry = (this.random.nextDouble() - 0.5) * 6.0 + 1.5;
+                double rf = 10.0 + this.random.nextDouble() * 12.0;
+                Vec3 cp = localToWorld(rx, ry, rf);
+                this.level().addParticle(ParticleTypes.CLOUD, cp.x, cp.y, cp.z, 0.0, 0.0, 0.0);
+            }
         }
     }
 
@@ -340,12 +363,7 @@ public class DropPlaneEntity extends Entity {
         int pTicks = getPhaseTicks() + 1;
         this.entityData.set(PHASE_TICKS, pTicks);
 
-        if (phase != PHASE_MISSILE_CUTSCENE && this.tickCount % 2 == 0) {
-            for (double rx : new double[]{-12.0, -6.6, 6.6, 12.0}) {
-                Vec3 eng = localToWorld(rx, 2.55, -0.8);
-                sl.sendParticles(ParticleTypes.CLOUD, eng.x, eng.y, eng.z, 1, 0.15, 0.12, 0.15, 0.01);
-            }
-        }
+
 
         if (phase == PHASE_BOARDING) {
             int maxBoard = getBoardingMaxTicks();
@@ -391,10 +409,7 @@ public class DropPlaneEntity extends Entity {
             float smoothClimb = climbT * climbT * (3.0F - 2.0F * climbT);
             this.entityData.set(PITCH_DEG, -smoothClimb * 19.0F);
 
-            if (pTicks < 48) {
-                Vec3 back = localToWorld(0.0, 0.4, -8.5);
-                sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, back.x, back.y, back.z, 3, 2.2, 0.4, 2.2, 0.02);
-            }
+
 
             if (pTicks >= TAKEOFF_DURATION) {
                 spawnGasMissileCutscene(sl);
@@ -408,16 +423,7 @@ public class DropPlaneEntity extends Entity {
                 positionForCloudApproach();
             }
         } else if (phase == PHASE_APPROACH) {
-            if (pTicks < 70) {
-                for (int i = 0; i < 6; i++) {
-                    double rx = (this.random.nextDouble() - 0.5) * 34.0;
-                    double ry = (this.random.nextDouble() - 0.5) * 9.0 + 1.5;
-                    double rf = 8.0 + this.random.nextDouble() * 14.0;
-                    Vec3 cp = localToWorld(rx, ry, rf);
-                    sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, cp.x, cp.y, cp.z, 1, 0.9, 0.5, 0.9, 0.005);
-                    sl.sendParticles(ParticleTypes.CLOUD, cp.x, cp.y, cp.z, 2, 1.2, 0.6, 1.2, 0.01);
-                }
-            }
+
             if (pTicks >= APPROACH_DURATION) {
                 this.entityData.set(PHASE, PHASE_CARGO_BAY_INTRO);
                 this.entityData.set(PHASE_TICKS, 0);
@@ -493,8 +499,8 @@ public class DropPlaneEntity extends Entity {
         double impactZ = GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterZ : fallbackZ;
 
         Vec3 flightDir = getFlightDirection();
-        double launchX = impactX - flightDir.x * 75.0 - flightDir.z * 88.0;
-        double launchZ = impactZ - flightDir.z * 75.0 + flightDir.x * 88.0;
+        double launchX = impactX - flightDir.x * 52.0 - flightDir.z * 58.0;
+        double launchZ = impactZ - flightDir.z * 52.0 + flightDir.x * 58.0;
 
         sl.getChunk((int) launchX >> 4, (int) launchZ >> 4);
         sl.getChunk((int) impactX >> 4, (int) impactZ >> 4);

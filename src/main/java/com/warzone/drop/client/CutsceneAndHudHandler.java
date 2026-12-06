@@ -71,6 +71,17 @@ public class CutsceneAndHudHandler {
     private static final Map<Integer, PlaneSoundInstances.HeliRotorSound> HELI_SOUNDS = new HashMap<>();
     private static PlaneSoundInstances.CabinHumSound activeCabinSound = null;
 
+    // Кэшированные ссылки (обновляются 1 раз за тик — НОЛЬ переборов сущностей и инвентаря при рендере кадра!)
+    private static ExtractionHeliEntity cachedActiveHeli = null;
+    private static GasMissileEntity cachedExplodingMissile = null;
+    private static boolean cachedCutsceneRunning = false;
+    private static ItemStack cachedLocalMask = ItemStack.EMPTY;
+    private static Player cachedNearestDownedAlly = null;
+    private static boolean cachedHasSyringe = false;
+
+    public static boolean isAnyCutsceneRunningFast() { return cachedCutsceneRunning; }
+    public static GasMissileEntity getCachedExplodingMissile() { return cachedExplodingMissile; }
+
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
@@ -85,7 +96,7 @@ public class CutsceneAndHudHandler {
         ClientDropState.tickClient();
         if (missileFlashTicks > 0) missileFlashTicks--;
 
-        manageVehicleSounds(mc, player);
+        scanEntitiesAndCacheTick(mc, player);
 
         // Тактическая метка (Ping на Z)
         while (ModKeyBindings.PING_KEY.consumeClick()) {
@@ -123,7 +134,7 @@ public class CutsceneAndHudHandler {
         boolean sneakPressed = sneakDown && !wasSneakDown;
 
         // 1. Проверяем активный ВЕРТОЛЁТ ПОБЕДЫ (эвакуация победителя/команды!)
-        ExtractionHeliEntity activeHeli = findActiveExtractionHeli(mc);
+        ExtractionHeliEntity activeHeli = cachedActiveHeli;
         if (activeHeli != null) {
             letterboxTicks = Math.min(12, letterboxTicks + 1);
             updateHeliCutsceneCamera(mc, activeHeli);
@@ -190,21 +201,10 @@ public class CutsceneAndHudHandler {
      * грузовой отсек или вертолёт победы), чтобы мгновенно скрывать руки и весь ванильный HUD/хотбар без F1!
      */
     public static boolean isAnyCutsceneRunning(Minecraft mc) {
-        if (cutsceneActive) return true;
-        if (mc == null || mc.player == null || mc.level == null) return false;
-        if (cameraDummy != null && mc.getCameraEntity() == cameraDummy) return true;
-        if (findActiveExtractionHeli(mc) != null) return true;
-        if (mc.player.getVehicle() instanceof DropPlaneEntity plane) {
-            int p = plane.getPhase();
-            return p == DropPlaneEntity.PHASE_TAKEOFF
-                    || p == DropPlaneEntity.PHASE_MISSILE_CUTSCENE
-                    || p == DropPlaneEntity.PHASE_APPROACH
-                    || p == DropPlaneEntity.PHASE_CARGO_BAY_INTRO;
-        }
-        return false;
+        return cachedCutsceneRunning || cutsceneActive;
     }
 
-    private static void manageVehicleSounds(Minecraft mc, LocalPlayer player) {
+    private static void scanEntitiesAndCacheTick(Minecraft mc, LocalPlayer player) {
         Iterator<Map.Entry<Integer, PlaneSoundInstances.EngineRoarSound>> it = ENGINE_SOUNDS.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<Integer, PlaneSoundInstances.EngineRoarSound> e = it.next();
@@ -216,29 +216,54 @@ public class CutsceneAndHudHandler {
             if (e.getValue().isStopped() || mc.level.getEntity(e.getKey()) == null) hit.remove();
         }
 
+        ExtractionHeliEntity foundHeli = null;
+        GasMissileEntity foundExploding = null;
+
+        // ЕДИНСТВЕННЫЙ проход по сущностям за тик (вместо 30 проходов за кадр!)
         for (Entity e : mc.level.entitiesForRendering()) {
-            if (e instanceof DropPlaneEntity plane && plane.isAlive()) {
+            if (!e.isAlive()) continue;
+            if (e instanceof DropPlaneEntity plane) {
                 if (!ENGINE_SOUNDS.containsKey(plane.getId())) {
                     PlaneSoundInstances.EngineRoarSound s = new PlaneSoundInstances.EngineRoarSound(plane);
                     ENGINE_SOUNDS.put(plane.getId(), s);
                     mc.getSoundManager().play(s);
                 }
-            } else if (e instanceof ExtractionHeliEntity heli && heli.isAlive()) {
+            } else if (e instanceof ExtractionHeliEntity heli) {
+                if (foundHeli == null) foundHeli = heli;
                 if (!HELI_SOUNDS.containsKey(heli.getId())) {
                     PlaneSoundInstances.HeliRotorSound s = new PlaneSoundInstances.HeliRotorSound(heli);
                     HELI_SOUNDS.put(heli.getId(), s);
                     mc.getSoundManager().play(s);
                 }
+            } else if (e instanceof GasMissileEntity missile && missile.isExploded()) {
+                foundExploding = missile;
             }
         }
+
+        cachedActiveHeli = foundHeli;
+        cachedExplodingMissile = foundExploding;
 
         if (player.getVehicle() instanceof DropPlaneEntity plane) {
             if (activeCabinSound == null || activeCabinSound.isStopped()) {
                 activeCabinSound = new PlaneSoundInstances.CabinHumSound(plane);
                 mc.getSoundManager().play(activeCabinSound);
             }
+            int p = plane.getPhase();
+            cachedCutsceneRunning = foundHeli != null || cutsceneActive
+                    || p == DropPlaneEntity.PHASE_TAKEOFF
+                    || p == DropPlaneEntity.PHASE_MISSILE_CUTSCENE
+                    || p == DropPlaneEntity.PHASE_APPROACH
+                    || p == DropPlaneEntity.PHASE_CARGO_BAY_INTRO;
         } else {
             activeCabinSound = null;
+            cachedCutsceneRunning = foundHeli != null || cutsceneActive;
+        }
+
+        // Раз в 4 тика кэшируем противогаз, шприц и ближайшего нокнутого союзника (не сканируем инвентарь 144 раза в сек!)
+        if (!cachedCutsceneRunning && player.tickCount % 4 == 0) {
+            cachedLocalMask = findLocalGasMask(player);
+            cachedHasSyringe = WarzonePlayerData.hasSelfReviveSyringe(player);
+            cachedNearestDownedAlly = ClientDropState.localDowned ? null : findNearestDownedAlly(mc, player);
         }
     }
 
@@ -566,7 +591,7 @@ public class CutsceneAndHudHandler {
             g.fill(0, h - barH, w, h, 0xFF050709);
         }
 
-        ExtractionHeliEntity activeHeli = findActiveExtractionHeli(mc);
+        ExtractionHeliEntity activeHeli = cachedActiveHeli;
         if (activeHeli != null) {
             int cx = w / 2;
             int topY = (int) (h * 0.13F) + 6;
@@ -590,7 +615,7 @@ public class CutsceneAndHudHandler {
         boolean inGas = ClientDropState.zoneActive
                 && !(player.getVehicle() instanceof DropPlaneEntity)
                 && Math.hypot(player.getX() - ClientDropState.zoneCenterX, player.getZ() - ClientDropState.zoneCenterZ) > curR;
-        ItemStack mask = findLocalGasMask(player);
+        ItemStack mask = cachedLocalMask;
         boolean wearingMaskHead = player.getItemBySlot(EquipmentSlot.HEAD).is(ModItems.GAS_MASK.get());
 
         float maskCover = wearingMaskHead ? 1.0F : 0.0F;
@@ -635,7 +660,7 @@ public class CutsceneAndHudHandler {
                 drawReviveBar(mc, g, cx, cy + 16, ClientDropState.localReviveTicks, WarzonePlayerData.ALLY_REVIVE_NEEDED_TICKS, "§aСОЮЗНИК ПОДНИМАЕТ ВАС...");
             } else if (ClientDropState.localSelfReviving) {
                 drawReviveBar(mc, g, cx, cy + 16, ClientDropState.localReviveTicks, WarzonePlayerData.SELF_REVIVE_NEEDED_TICKS, "§aУКОЛ ШПРИЦА В НОГУ...");
-            } else if (WarzonePlayerData.hasSelfReviveSyringe(player)) {
+            } else if (cachedHasSyringe) {
                 g.drawCenteredString(mc.font, "§fУдерживайте §a[ R ] §f(или ПКМ шприцом) для самореанимации!", cx, cy + 16, 0xFFFFFF);
             } else {
                 g.drawCenteredString(mc.font, "§eЖдите союзника (он может поднять вас на [F])", cx, cy + 16, 0xFFFFFF);
@@ -644,7 +669,7 @@ public class CutsceneAndHudHandler {
             drawReviveBar(mc, g, w / 2, h / 2 + 22, ClientDropState.revivingAllyTicks,
                     WarzonePlayerData.ALLY_REVIVE_NEEDED_TICKS, "§aПОДНЯТИЕ СОЮЗНИКА: §f" + ClientDropState.revivingAllyName);
         } else {
-            Player nearDowned = findNearestDownedAlly(mc, player);
+            Player nearDowned = cachedNearestDownedAlly;
             if (nearDowned != null) {
                 int cx = w / 2, cy = h / 2 + 22;
                 g.fill(cx - 110, cy - 3, cx + 110, cy + 12, 0xCC091610);
@@ -815,6 +840,12 @@ public class CutsceneAndHudHandler {
         missileFlashTicks = 0;
         wasSelfReviveHeld = false;
         wasAllyReviveHeld = false;
+        cachedActiveHeli = null;
+        cachedExplodingMissile = null;
+        cachedCutsceneRunning = false;
+        cachedLocalMask = ItemStack.EMPTY;
+        cachedNearestDownedAlly = null;
+        cachedHasSyringe = false;
         ClientDropState.reset();
     }
 }

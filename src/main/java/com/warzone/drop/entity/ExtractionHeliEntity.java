@@ -190,7 +190,18 @@ public class ExtractionHeliEntity extends Entity {
             this.setPos(pos.x, pos.y, pos.z);
         }
 
-        if (!this.level().isClientSide) {
+        if (this.level().isClientSide) {
+            if (phase == PHASE_ROPE_PICKUP && this.tickCount % 3 == 0) {
+                Vec3 h = getHoverPos();
+                for (int i = 0; i < 2; i++) {
+                    double a = this.random.nextDouble() * Math.PI * 2.0;
+                    double r = 2.0 + this.random.nextDouble() * 4.0;
+                    this.level().addParticle(ParticleTypes.CLOUD,
+                            h.x + Math.cos(a) * r, h.y - 10.5, h.z + Math.sin(a) * r,
+                            Math.cos(a) * 0.14, 0.03, Math.sin(a) * 0.14);
+                }
+            }
+        } else {
             tickServer((ServerLevel) this.level(), phase);
         }
     }
@@ -199,16 +210,7 @@ public class ExtractionHeliEntity extends Entity {
         int pTicks = getPhaseTicks() + 1;
         this.entityData.set(PHASE_TICKS, pTicks);
 
-        // Поток воздуха и облака пыли под винтами вертолёта
-        if (phase == PHASE_ROPE_PICKUP && this.tickCount % 2 == 0) {
-            Vec3 h = getHoverPos();
-            for (int i = 0; i < 4; i++) {
-                double a = this.random.nextDouble() * Math.PI * 2.0;
-                double r = 2.0 + this.random.nextDouble() * 4.5;
-                sl.sendParticles(ParticleTypes.CLOUD, h.x + Math.cos(a) * r, h.y - 10.5, h.z + Math.sin(a) * r,
-                        1, Math.cos(a) * 0.25, 0.04, Math.sin(a) * 0.25, 0.04);
-            }
-        }
+
 
         if (phase == PHASE_APPROACH) {
             if (pTicks == 1) {
