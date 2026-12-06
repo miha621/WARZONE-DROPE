@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "warzonedrop:block/zone_generator"
+    },
+    "facing=east": {
+      "model": "warzonedrop:block/zone_generator",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "warzonedrop:block/zone_generator",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "warzonedrop:block/zone_generator",
+      "y": 270
+    }
+  }
+}

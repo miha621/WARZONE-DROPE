@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "warzonedrop:block/drop_console_top",
+    "front": "warzonedrop:block/drop_console_front",
+    "side": "warzonedrop:block/drop_console_side"
+  }
+}
