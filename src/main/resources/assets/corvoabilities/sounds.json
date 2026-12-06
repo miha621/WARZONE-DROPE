@@ -1,0 +1,110 @@
+{
+  "blink": {
+    "subtitle": "subtitle.corvoabilities.blink",
+    "sounds": [
+      {
+        "name": "minecraft:entity.player.attack.sweep",
+        "type": "event"
+      }
+    ]
+  },
+  "blink_charge": {
+    "subtitle": "subtitle.corvoabilities.blink_charge",
+    "sounds": [
+      {
+        "name": "minecraft:particle.soul_escape",
+        "type": "event"
+      }
+    ]
+  },
+  "mark_receive": {
+    "subtitle": "subtitle.corvoabilities.mark_receive",
+    "sounds": [
+      {
+        "name": "minecraft:block.beacon.power_select",
+        "type": "event"
+      }
+    ]
+  },
+  "dark_vision_on": {
+    "subtitle": "subtitle.corvoabilities.dark_vision_on",
+    "sounds": [
+      {
+        "name": "minecraft:block.beacon.activate",
+        "type": "event"
+      }
+    ]
+  },
+  "dark_vision_off": {
+    "subtitle": "subtitle.corvoabilities.dark_vision_off",
+    "sounds": [
+      {
+        "name": "minecraft:block.beacon.deactivate",
+        "type": "event"
+      }
+    ]
+  },
+  "double_jump": {
+    "subtitle": "subtitle.corvoabilities.double_jump",
+    "sounds": [
+      {
+        "name": "minecraft:entity.phantom.flap",
+        "type": "event"
+      }
+    ]
+  },
+  "invisibility_on": {
+    "subtitle": "subtitle.corvoabilities.invisibility_on",
+    "sounds": [
+      {
+        "name": "minecraft:entity.illusioner.mirror_move",
+        "type": "event"
+      }
+    ]
+  },
+  "invisibility_off": {
+    "subtitle": "subtitle.corvoabilities.invisibility_off",
+    "sounds": [
+      {
+        "name": "minecraft:entity.illusioner.cast_spell",
+        "type": "event"
+      }
+    ]
+  },
+  "morph": {
+    "subtitle": "subtitle.corvoabilities.morph",
+    "sounds": [
+      {
+        "name": "minecraft:entity.evoker.cast_spell",
+        "type": "event"
+      }
+    ]
+  },
+  "mask_lens_open": {
+    "subtitle": "subtitle.corvoabilities.mask_lens_open",
+    "sounds": [
+      {
+        "name": "minecraft:block.piston.extend",
+        "type": "event"
+      }
+    ]
+  },
+  "mask_lens_close": {
+    "subtitle": "subtitle.corvoabilities.mask_lens_close",
+    "sounds": [
+      {
+        "name": "minecraft:block.piston.contract",
+        "type": "event"
+      }
+    ]
+  },
+  "mask_lens_click": {
+    "subtitle": "subtitle.corvoabilities.mask_lens_click",
+    "sounds": [
+      {
+        "name": "minecraft:block.lever.click",
+        "type": "event"
+      }
+    ]
+  }
+}

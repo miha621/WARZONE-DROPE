@@ -3,25 +3,22 @@ loaderVersion="[47,)"
 license="MIT"
 
 [[mods]]
-modId="warzonedrop"
-version="2.6.0"
-displayName="Warzone Drop Plane & Battle Royale"
+modId="corvoabilities"
+version="1.5.2"
+displayName="Corvo Attano Abilities"
 description='''
-Warzone Королевская Битва для Minecraft Forge 1.20.1 (v2.6.0 — Оптимизация FPS в кат-сценах):
-- Убраны лаги и падения FPS в кат-сценах (ракета, взрыв, самолёт, вертолёт): перенос всех шлейфов частиц на клиент, отказ от тяжёлого кострового дыма, 3D-ударная волна вместо спама 2400 частиц!
-- Предвычисленные таблицы sin/cos и адаптивная детализация объёмной газовой зоны (-75% нагрузки на видеокарту в кат-сценах)!
-- Кэширование состояния кат-сцены, вертолёта и инвентаря (0 лишних циклов и аллокаций памяти при отрисовке кадра)!
-- Компактное расположение бункера без массовой перезагрузки чанков во время кат-сцены!
+Мод по Dishonored для Minecraft Forge 1.20.1:
+- Метка Чужого, Перенос (Blink), Двойной прыжок, Тёмное зрение, Беззвучная невидимость, Превращение в животных и 3D-сет брони Корво Аттано.
 '''
 
-[[dependencies.warzonedrop]]
+[[dependencies.corvoabilities]]
     modId="forge"
     mandatory=true
     versionRange="[47,)"
     ordering="NONE"
     side="BOTH"
 
-[[dependencies.warzonedrop]]
+[[dependencies.corvoabilities]]
     modId="minecraft"
     mandatory=true
     versionRange="[1.20.1,1.21)"
