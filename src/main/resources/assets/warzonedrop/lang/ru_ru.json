@@ -43,5 +43,6 @@
   "entity.warzonedrop.extraction_heli": "Вертолёт эвакуации (Победа)",
   "key.warzonedrop.revive_ally": "Поднять союзника (удерживать рядом)",
   "subtitle.warzonedrop.heli_rotor": "Рёв винтов вертолёта эвакуации",
-  "subtitle.warzonedrop.victory_fanfare": "Победа в Королевской Битве!"
+  "subtitle.warzonedrop.victory_fanfare": "Победа в Королевской Битве!",
+  "creativetab.warzonedrop.warzone_tab": "Warzone — Высадка и тактика"
 }
