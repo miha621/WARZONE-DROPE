@@ -1,6 +1,6 @@
 {
-  "block.warzonedrop.drop_console": "Командный стол с компьютером (Warzone)",
-  "item.warzonedrop.drop_console": "Командный стол с компьютером (Warzone)",
+  "block.warzonedrop.drop_console": "Пульт управления высадкой (Warzone)",
+  "item.warzonedrop.drop_console": "Пульт управления высадкой (Warzone)",
   "block.warzonedrop.zone_generator": "Генератор газовой зоны",
   "item.warzonedrop.zone_generator": "Генератор газовой зоны",
   "block.warzonedrop.buy_station": "Станция покупок (Warzone)",

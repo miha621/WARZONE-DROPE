@@ -1,6 +1,6 @@
 {
-  "block.warzonedrop.drop_console": "Warzone Tactical Command Desk",
-  "item.warzonedrop.drop_console": "Warzone Tactical Command Desk",
+  "block.warzonedrop.drop_console": "Warzone Drop Control Console",
+  "item.warzonedrop.drop_console": "Warzone Drop Control Console",
   "block.warzonedrop.zone_generator": "Gas Zone Generator",
   "item.warzonedrop.zone_generator": "Gas Zone Generator",
   "block.warzonedrop.buy_station": "Warzone Buy Station",
