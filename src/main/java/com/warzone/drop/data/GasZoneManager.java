@@ -6,8 +6,10 @@ import com.warzone.drop.entity.GasMissileEntity;
 import com.warzone.drop.item.GasMaskItem;
 import com.warzone.drop.item.ModItems;
 import com.warzone.drop.network.ModMessages;
+import com.warzone.drop.network.SyncGasMaskAnimS2CPacket;
 import com.warzone.drop.network.SyncGasZoneS2CPacket;
 import com.warzone.drop.sound.ModSounds;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -21,25 +23,26 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 /**
- * Серверный генератор сужающейся газовой зоны (Warzone):
- * - Все параметры настраиваются до старта (центр, начальный радиус, кол-во стадий,
- *   время ожидания, длительность сужения и базовый урон).
- * - На каждой новой стадии урон за зоной СТРОГО УДВАИВАЕТСЯ: x1 -> x2 -> x4 -> x8 -> x16 -> x32!
- * - Если у игрока есть Противогаз с рабочим фильтром (2 мин = 2400 тиков), он защищает от газа,
- *   расходуя фильтр; при 0 тиков фильтр ломается и игрок начинает получать урон.
+ * Серверный генератор газовой зоны (Warzone v2.1.0):
+ * - Без искусственных ограничений по дистанции, радиусу, времени ожидания/сужения и урону!
+ * - Автоматическое надевание Противогаза взамен шлема при входе в газ (с характерным звуком и анимацией)
+ *   и автоматическое снятие с возвратом прежнего шлема при выходе из газа!
+ * - Плавная передача параметров сужения на клиент для 60+ FPS анимации.
  */
 @Mod.EventBusSubscriber(modid = WarzoneDropMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class GasZoneManager {
-    // Настраиваемые параметры по умолчанию (меняются через Генератор зоны)
+    private static final String AUTO_MASK_KEY = "wz_mask_auto_equipped";
+    private static final String SAVED_HELMET_KEY = "wz_saved_helmet";
+    private static final String OUT_GAS_TICKS_KEY = "wz_out_of_gas_ticks";
+
     public static double cfgCenterX = 0.0;
     public static double cfgCenterZ = 0.0;
     public static float cfgStartRadius = 260.0F;
     public static int cfgTotalStages = 4;
     public static int cfgWaitSeconds = 35;
     public static int cfgShrinkSeconds = 30;
-    public static float cfgBaseDamage = 1.0F; // HP/сек на 1 стадии (далее x2, x4, x8...)
+    public static float cfgBaseDamage = 1.0F;
 
-    // Текущее состояние активной зоны
     private static boolean active = false;
     private static ServerLevel activeLevel = null;
     private static double centerX = 0.0;
@@ -62,11 +65,12 @@ public class GasZoneManager {
     public static void updateConfig(double cx, double cz, float startR, int stages, int waitSec, int shrinkSec, float baseDmg) {
         cfgCenterX = cx;
         cfgCenterZ = cz;
-        cfgStartRadius = Mth.clamp(startR, 60.0F, 800.0F);
-        cfgTotalStages = Mth.clamp(stages, 2, 6);
-        cfgWaitSeconds = Mth.clamp(waitSec, 5, 300);
-        cfgShrinkSeconds = Mth.clamp(shrinkSec, 10, 180);
-        cfgBaseDamage = Mth.clamp(baseDmg, 0.5F, 5.0F);
+        // Без верхних потолков — только безопасные минимумы!
+        cfgStartRadius = Math.max(5.0F, startR);
+        cfgTotalStages = Mth.clamp(stages, 1, 30);
+        cfgWaitSeconds = Math.max(1, waitSec);
+        cfgShrinkSeconds = Math.max(1, shrinkSec);
+        cfgBaseDamage = Math.max(0.1F, baseDmg);
     }
 
     public static void startConfiguredZone(ServerLevel level, double fallbackX, double fallbackZ) {
@@ -103,12 +107,11 @@ public class GasZoneManager {
         currentStage = stage;
         shrinking = false;
         stageStartRadius = currentRadius;
-        // Последняя стадия закрывает круг полностью до 0, предыдущие — равномерно уменьшают радиус
         if (stage >= totalStages) {
             stageTargetRadius = 0.0F;
         } else {
             float fractionLeft = (float) (totalStages - stage) / (float) totalStages;
-            stageTargetRadius = Math.max(12.0F, cfgStartRadius * fractionLeft);
+            stageTargetRadius = Math.max(5.0F, cfgStartRadius * fractionLeft);
         }
         stageMaxTicks = waitTicks;
         stageTimerTicks = waitTicks;
@@ -118,36 +121,121 @@ public class GasZoneManager {
         active = false;
         activeLevel = null;
         if (level != null) {
+            for (ServerPlayer sp : level.players()) {
+                tryAutoUnequipGasMask(sp, true);
+            }
             broadcastZone(level);
         }
     }
 
-    public static int getDamageMultiplier() {
-        return 1 << Math.max(0, currentStage - 1); // 1, 2, 4, 8, 16, 32
+    public static double getDamageMultiplier() {
+        return Math.pow(2.0, Math.min(20, Math.max(0, currentStage - 1)));
     }
 
     public static float getCurrentDamage() {
-        return baseDamage * getDamageMultiplier();
+        return (float) (baseDamage * getDamageMultiplier());
+    }
+
+    /**
+     * Автоматически надевает рабочий противогаз из инвентаря взамен текущего шлема!
+     */
+    public static boolean tryAutoEquipGasMask(ServerPlayer player) {
+        ItemStack currentHead = player.getItemBySlot(EquipmentSlot.HEAD);
+        if (GasMaskItem.hasWorkingFilter(currentHead)) return true;
+
+        int maskSlot = -1;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack inv = player.getInventory().getItem(i);
+            if (GasMaskItem.hasWorkingFilter(inv)) {
+                maskSlot = i;
+                break;
+            }
+        }
+        if (maskSlot < 0) return false;
+
+        // Сохраняем текущий шлем игрока в NBT, чтобы вернуть его при выходе из газа!
+        CompoundTag pData = player.getPersistentData();
+        if (!pData.getBoolean(AUTO_MASK_KEY)) {
+            if (!currentHead.isEmpty() && !currentHead.is(ModItems.GAS_MASK.get())) {
+                pData.put(SAVED_HELMET_KEY, currentHead.save(new CompoundTag()));
+            } else {
+                pData.remove(SAVED_HELMET_KEY);
+            }
+        } else if (!currentHead.isEmpty() && currentHead.is(ModItems.GAS_MASK.get())) {
+            // Если на голове был сломанный противогаз — вернём его в инвентарь
+            ItemStack broken = currentHead.copy();
+            if (!player.getInventory().add(broken)) player.drop(broken, false);
+        }
+
+        ItemStack freshMask = player.getInventory().getItem(maskSlot).copy();
+        player.getInventory().setItem(maskSlot, ItemStack.EMPTY);
+        player.setItemSlot(EquipmentSlot.HEAD, freshMask);
+        pData.putBoolean(AUTO_MASK_KEY, true);
+        pData.putInt(OUT_GAS_TICKS_KEY, 0);
+
+        player.serverLevel().playSound(null, player.getX(), player.getY(), player.getZ(),
+                ModSounds.GAS_MASK_ON.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+        ModMessages.sendToPlayer(new SyncGasMaskAnimS2CPacket(true), player);
+        player.displayClientMessage(Component.literal("§a[ПРОТИВОГАЗ НАДЕТ АВТОМАТИЧЕСКИ] §7Фильтр: " + GasMaskItem.formatTime(GasMaskItem.getFilterTicks(freshMask))), true);
+        return true;
+    }
+
+    /**
+     * Автоматически снимает противогаз с головы и возвращает прежний шлем при выходе из газа!
+     */
+    public static void tryAutoUnequipGasMask(ServerPlayer player, boolean immediate) {
+        CompoundTag pData = player.getPersistentData();
+        if (!pData.getBoolean(AUTO_MASK_KEY)) return;
+
+        if (!immediate) {
+            int outTicks = pData.getInt(OUT_GAS_TICKS_KEY) + 1;
+            pData.putInt(OUT_GAS_TICKS_KEY, outTicks);
+            if (outTicks < 25) return; // 1.25 сек задержка, чтобы не мигало на самой границе
+        }
+
+        ItemStack head = player.getItemBySlot(EquipmentSlot.HEAD);
+        ItemStack restoredHelmet = pData.contains(SAVED_HELMET_KEY)
+                ? ItemStack.of(pData.getCompound(SAVED_HELMET_KEY))
+                : ItemStack.EMPTY;
+
+        if (head.is(ModItems.GAS_MASK.get())) {
+            ItemStack maskBack = head.copy();
+            player.setItemSlot(EquipmentSlot.HEAD, restoredHelmet);
+            if (!player.getInventory().add(maskBack)) {
+                player.drop(maskBack, false);
+            }
+            player.serverLevel().playSound(null, player.getX(), player.getY(), player.getZ(),
+                    ModSounds.GAS_MASK_OFF.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+            ModMessages.sendToPlayer(new SyncGasMaskAnimS2CPacket(false), player);
+            player.displayClientMessage(Component.literal("§7[ПРОТИВОГАЗ СНЯТ] §fШлем возвращён на место."), true);
+        } else if (!restoredHelmet.isEmpty()) {
+            // Игрок сам снял противогаз вручную — безопасно возвращаем сохранённый шлем в инвентарь
+            if (!player.getInventory().add(restoredHelmet)) {
+                player.drop(restoredHelmet, false);
+            }
+        }
+
+        pData.putBoolean(AUTO_MASK_KEY, false);
+        pData.remove(SAVED_HELMET_KEY);
+        pData.putInt(OUT_GAS_TICKS_KEY, 0);
     }
 
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !active || activeLevel == null) return;
 
-        // 1. Логика таймера стадий и плавного сужения радиуса
-        if (stageTimerTicks > 0) {
-            stageTimerTicks--;
-        }
+        if (stageTimerTicks > 0) stageTimerTicks--;
 
         if (!shrinking) {
             if (stageTimerTicks <= 0) {
                 shrinking = true;
                 stageMaxTicks = shrinkTicks;
                 stageTimerTicks = shrinkTicks;
+                broadcastZone(activeLevel);
                 for (ServerPlayer sp : activeLevel.players()) {
                     sp.playNotifySound(ModSounds.RED_BEEP.get(), SoundSource.AMBIENT, 0.9F, 0.75F);
                     sp.displayClientMessage(Component.literal(
-                            String.format("§c[ГАЗ НАСТУПАЕТ!] §fСтадия %d/%d — урон §e×%d (%.1f HP/с)!",
+                            String.format("§c[ГАЗ НАСТУПАЕТ!] §fСтадия %d/%d — урон §e×%.0f (%.1f HP/с)!",
                                     currentStage, totalStages, getDamageMultiplier(), getCurrentDamage())), true);
                 }
             }
@@ -159,77 +247,78 @@ public class GasZoneManager {
                 currentRadius = stageTargetRadius;
                 if (currentStage < totalStages) {
                     beginStage(currentStage + 1);
+                    broadcastZone(activeLevel);
                     for (ServerPlayer sp : activeLevel.players()) {
                         sp.displayClientMessage(Component.literal(
-                                String.format("§e[СТАДИЯ %d/%d] §fУрон газа удвоен: §c×%d (%.1f HP/с)!",
+                                String.format("§e[СТАДИЯ %d/%d] §fУрон газа удвоен: §c×%.0f (%.1f HP/с)!",
                                         currentStage, totalStages, getDamageMultiplier(), getCurrentDamage())), true);
                     }
                 } else {
-                    // Финальная стадия завершена: держим радиус 0 с максимальным уроном
                     shrinking = false;
                     stageTimerTicks = 0;
+                    broadcastZone(activeLevel);
                 }
             }
         }
 
-        // 2. Проверка каждого игрока: внутри газа -> расходуем фильтр противогаза или наносим урон!
         for (ServerPlayer sp : activeLevel.players()) {
-            if (sp.isCreative() || sp.isSpectator() || sp.getVehicle() instanceof DropPlaneEntity) continue;
+            if (sp.isSpectator() || sp.getVehicle() instanceof DropPlaneEntity) {
+                tryAutoUnequipGasMask(sp, true);
+                continue;
+            }
 
             double dist = Math.hypot(sp.getX() - centerX, sp.getZ() - centerZ);
             if (dist > currentRadius) {
-                // Спавним зелёные частицы газа рядом с игроком
-                if (sp.tickCount % 5 == 0) {
+                sp.getPersistentData().putInt(OUT_GAS_TICKS_KEY, 0);
+
+                if (sp.tickCount % 4 == 0) {
                     activeLevel.sendParticles(GasMissileEntity.TOXIC_GREEN,
-                            sp.getX(), sp.getY() + 1.0, sp.getZ(), 2, 1.4, 0.9, 1.4, 0.01);
+                            sp.getX(), sp.getY() + 1.0, sp.getZ(), 3, 1.6, 1.0, 1.6, 0.01);
                 }
 
-                ItemStack mask = findWorkingGasMask(sp);
-                if (!mask.isEmpty()) {
-                    int left = GasMaskItem.getFilterTicks(mask) - 1;
-                    GasMaskItem.setFilterTicks(mask, left);
+                // Автоматически надеваем противогаз взамен шлема при входе в газ!
+                ItemStack head = sp.getItemBySlot(EquipmentSlot.HEAD);
+                if (!GasMaskItem.hasWorkingFilter(head)) {
+                    tryAutoEquipGasMask(sp);
+                    head = sp.getItemBySlot(EquipmentSlot.HEAD);
+                }
 
-                    if (left == 300) {
-                        sp.displayClientMessage(Component.literal("§e[ПРОТИВОГАЗ] §fОсталось 15 секунд фильтра!"), true);
-                    } else if (left == 0) {
-                        activeLevel.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
-                                ModSounds.FILTER_BREAK.get(), SoundSource.PLAYERS, 1.0F, 0.9F);
-                        sp.displayClientMessage(Component.literal("§c[ФИЛЬТР СЛОМАН!] §fЗамените фильтр противогаза (ПКМ фильтром)!"), true);
+                if (GasMaskItem.hasWorkingFilter(head)) {
+                    if (!sp.isCreative()) {
+                        int left = GasMaskItem.getFilterTicks(head) - 1;
+                        GasMaskItem.setFilterTicks(head, left);
+                        if (left == 300) {
+                            sp.displayClientMessage(Component.literal("§e[ПРОТИВОГАЗ] §fОсталось 15 секунд фильтра!"), true);
+                        } else if (left == 0) {
+                            activeLevel.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
+                                    ModSounds.FILTER_BREAK.get(), SoundSource.PLAYERS, 1.0F, 0.9F);
+                            sp.displayClientMessage(Component.literal("§c[ФИЛЬТР СЛОМАН!] §fЗамените фильтр противогаза!"), true);
+                        }
                     }
-                } else {
-                    // Без рабочего фильтра: урон каждую секунду (удваивается на каждой стадии!)
+                } else if (!sp.isCreative()) {
                     if (sp.tickCount % 20 == 0) {
-                        float dmg = getCurrentDamage();
-                        sp.hurt(activeLevel.damageSources().magic(), dmg);
+                        sp.hurt(activeLevel.damageSources().magic(), getCurrentDamage());
                         activeLevel.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
                                 ModSounds.GAS_HISS.get(), SoundSource.PLAYERS, 0.65F, 0.85F);
                     }
                 }
+            } else {
+                // Вышел в безопасную зону — автоматически снимаем противогаз и возвращаем шлем!
+                tryAutoUnequipGasMask(sp, false);
             }
         }
 
-        // 3. Синхронизация состояния зоны со всеми клиентами каждые 5 тиков
         syncCounter++;
-        if (syncCounter >= 5) {
+        if (syncCounter >= 10) {
             syncCounter = 0;
             broadcastZone(activeLevel);
         }
     }
 
-    public static ItemStack findWorkingGasMask(ServerPlayer player) {
-        ItemStack head = player.getItemBySlot(EquipmentSlot.HEAD);
-        if (GasMaskItem.hasWorkingFilter(head)) return head;
-        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-            ItemStack inv = player.getInventory().getItem(i);
-            if (GasMaskItem.hasWorkingFilter(inv)) return inv;
-        }
-        return ItemStack.EMPTY;
-    }
-
     private static void broadcastZone(ServerLevel level) {
         SyncGasZoneS2CPacket pkt = new SyncGasZoneS2CPacket(
-                active, centerX, centerZ, currentRadius, stageTargetRadius,
-                currentStage, totalStages, shrinking, stageTimerTicks, baseDamage
+                active, centerX, centerZ, currentRadius, stageStartRadius, stageTargetRadius,
+                currentStage, totalStages, shrinking, stageTimerTicks, stageMaxTicks, baseDamage
         );
         for (ServerPlayer sp : level.players()) {
             ModMessages.sendToPlayer(pkt, sp);
@@ -239,10 +328,18 @@ public class GasZoneManager {
     @SubscribeEvent
     public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
+            if (!active) tryAutoUnequipGasMask(sp, true);
             ModMessages.sendToPlayer(new SyncGasZoneS2CPacket(
-                    active, centerX, centerZ, currentRadius, stageTargetRadius,
-                    currentStage, totalStages, shrinking, stageTimerTicks, baseDamage
+                    active, centerX, centerZ, currentRadius, stageStartRadius, stageTargetRadius,
+                    currentStage, totalStages, shrinking, stageTimerTicks, stageMaxTicks, baseDamage
             ), sp);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer sp) {
+            tryAutoUnequipGasMask(sp, true);
         }
     }
 }

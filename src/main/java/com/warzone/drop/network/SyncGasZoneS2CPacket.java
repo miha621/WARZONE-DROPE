@@ -11,25 +11,27 @@ import java.util.function.Supplier;
 public class SyncGasZoneS2CPacket {
     private final boolean active;
     private final double centerX, centerZ;
-    private final float currentRadius, targetRadius;
+    private final float currentRadius, startRadius, targetRadius;
     private final int stage, totalStages;
     private final boolean shrinking;
-    private final int timerTicks;
+    private final int timerTicks, maxTicks;
     private final float baseDamage;
 
     public SyncGasZoneS2CPacket(boolean active, double centerX, double centerZ,
-                                float currentRadius, float targetRadius,
+                                float currentRadius, float startRadius, float targetRadius,
                                 int stage, int totalStages, boolean shrinking,
-                                int timerTicks, float baseDamage) {
+                                int timerTicks, int maxTicks, float baseDamage) {
         this.active = active;
         this.centerX = centerX;
         this.centerZ = centerZ;
         this.currentRadius = currentRadius;
+        this.startRadius = startRadius;
         this.targetRadius = targetRadius;
         this.stage = stage;
         this.totalStages = totalStages;
         this.shrinking = shrinking;
         this.timerTicks = timerTicks;
+        this.maxTicks = Math.max(1, maxTicks);
         this.baseDamage = baseDamage;
     }
 
@@ -38,11 +40,13 @@ public class SyncGasZoneS2CPacket {
         this.centerX = buf.readDouble();
         this.centerZ = buf.readDouble();
         this.currentRadius = buf.readFloat();
+        this.startRadius = buf.readFloat();
         this.targetRadius = buf.readFloat();
         this.stage = buf.readInt();
         this.totalStages = buf.readInt();
         this.shrinking = buf.readBoolean();
         this.timerTicks = buf.readInt();
+        this.maxTicks = Math.max(1, buf.readInt());
         this.baseDamage = buf.readFloat();
     }
 
@@ -51,17 +55,19 @@ public class SyncGasZoneS2CPacket {
         buf.writeDouble(centerX);
         buf.writeDouble(centerZ);
         buf.writeFloat(currentRadius);
+        buf.writeFloat(startRadius);
         buf.writeFloat(targetRadius);
         buf.writeInt(stage);
         buf.writeInt(totalStages);
         buf.writeBoolean(shrinking);
         buf.writeInt(timerTicks);
+        buf.writeInt(maxTicks);
         buf.writeFloat(baseDamage);
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
-                ClientDropState.updateGasZone(active, centerX, centerZ, currentRadius, targetRadius,
-                        stage, totalStages, shrinking, timerTicks, baseDamage));
+                ClientDropState.updateGasZone(active, centerX, centerZ, currentRadius, startRadius, targetRadius,
+                        stage, totalStages, shrinking, timerTicks, maxTicks, baseDamage));
     }
 }

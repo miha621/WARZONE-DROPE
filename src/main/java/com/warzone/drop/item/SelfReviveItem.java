@@ -13,13 +13,14 @@ import java.util.List;
 
 public class SelfReviveItem extends Item {
     public SelfReviveItem() {
-        super(new Properties().stacksTo(1).rarity(Rarity.EPIC));
+        super(new Properties().stacksTo(4).rarity(Rarity.EPIC));
     }
 
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level,
                                 List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.literal("Пассивный предмет в инвентаре").withStyle(ChatFormatting.GREEN));
-        tooltip.add(Component.literal("Спасает от смертельного урона один раз и восстанавливает здоровье").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.literal("Шприц самореанимации (Warzone)").withStyle(ChatFormatting.GREEN));
+        tooltip.add(Component.literal("Когда вы в нокауте, отползите в укрытие и удерживайте [R]").withStyle(ChatFormatting.YELLOW));
+        tooltip.add(Component.literal("или [ПКМ] этим шприцом 4 секунды, чтобы встать!").withStyle(ChatFormatting.GRAY));
     }
 }

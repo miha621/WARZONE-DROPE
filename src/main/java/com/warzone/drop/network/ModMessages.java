@@ -17,7 +17,7 @@ public class ModMessages {
     public static void register() {
         SimpleChannel net = NetworkRegistry.ChannelBuilder
                 .named(new ResourceLocation(WarzoneDropMod.MOD_ID, "messages"))
-                .networkProtocolVersion(() -> "2.0")
+                .networkProtocolVersion(() -> "2.1")
                 .clientAcceptedVersions(s -> true)
                 .serverAcceptedVersions(s -> true)
                 .simpleChannel();
@@ -38,6 +38,8 @@ public class ModMessages {
                 .decoder(BuyItemC2SPacket::new).encoder(BuyItemC2SPacket::toBytes).consumerMainThread(BuyItemC2SPacket::handle).add();
         net.messageBuilder(PlacePingC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
                 .decoder(PlacePingC2SPacket::new).encoder(PlacePingC2SPacket::toBytes).consumerMainThread(PlacePingC2SPacket::handle).add();
+        net.messageBuilder(SelfReviveC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
+                .decoder(SelfReviveC2SPacket::new).encoder(SelfReviveC2SPacket::toBytes).consumerMainThread(SelfReviveC2SPacket::handle).add();
 
         net.messageBuilder(SyncPlayerDropStateS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
                 .decoder(SyncPlayerDropStateS2CPacket::new).encoder(SyncPlayerDropStateS2CPacket::toBytes).consumerMainThread(SyncPlayerDropStateS2CPacket::handle).add();
@@ -49,17 +51,13 @@ public class ModMessages {
                 .decoder(SyncUavContactsS2CPacket::new).encoder(SyncUavContactsS2CPacket::toBytes).consumerMainThread(SyncUavContactsS2CPacket::handle).add();
         net.messageBuilder(SyncPingS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
                 .decoder(SyncPingS2CPacket::new).encoder(SyncPingS2CPacket::toBytes).consumerMainThread(SyncPingS2CPacket::handle).add();
+        net.messageBuilder(SyncGasMaskAnimS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(SyncGasMaskAnimS2CPacket::new).encoder(SyncGasMaskAnimS2CPacket::toBytes).consumerMainThread(SyncGasMaskAnimS2CPacket::handle).add();
+        net.messageBuilder(SyncDownedStateS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(SyncDownedStateS2CPacket::new).encoder(SyncDownedStateS2CPacket::toBytes).consumerMainThread(SyncDownedStateS2CPacket::handle).add();
     }
 
-    public static <MSG> void sendToServer(MSG msg) {
-        if (INSTANCE != null) INSTANCE.sendToServer(msg);
-    }
-
-    public static <MSG> void sendToPlayer(MSG msg, ServerPlayer player) {
-        if (INSTANCE != null) INSTANCE.send(PacketDistributor.PLAYER.with(() -> player), msg);
-    }
-
-    public static <MSG> void sendToTrackingAndSelf(MSG msg, ServerPlayer player) {
-        if (INSTANCE != null) INSTANCE.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player), msg);
-    }
+    public static <MSG> void sendToServer(MSG msg) { if (INSTANCE != null) INSTANCE.sendToServer(msg); }
+    public static <MSG> void sendToPlayer(MSG msg, ServerPlayer player) { if (INSTANCE != null) INSTANCE.send(PacketDistributor.PLAYER.with(() -> player), msg); }
+    public static <MSG> void sendToTrackingAndSelf(MSG msg, ServerPlayer player) { if (INSTANCE != null) INSTANCE.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player), msg); }
 }

@@ -5,15 +5,15 @@ import com.warzone.drop.network.ConfigureZoneC2SPacket;
 import com.warzone.drop.network.ModMessages;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
 /**
- * Экран настройки Генератора газовой зоны:
- * - Выбор центра зоны (кликом на радаре), стартового радиуса, кол-ва стадий (2..6),
- *   времени ожидания, времени сужения и базового урона (с предпросмотром удвоения x2!).
+ * Генератор газовой зоны (Warzone v2.1.0):
+ * Прямой ввод ЛЮБЫХ чисел без ограничений по радиусу, координатам, времени ожидания/сужения и урону!
  */
 public class ZoneControlScreen extends Screen {
     private final BlockPos origin;
@@ -25,8 +25,8 @@ public class ZoneControlScreen extends Screen {
     private float baseDmg;
 
     private int panelLeft, panelTop, panelW, panelH;
-    private int mapX, mapY, mapSize = 160;
-    private Button radiusBtn, stagesBtn, waitBtn, shrinkBtn, dmgBtn;
+    private int mapX, mapY, mapSize = 152;
+    private EditBox cxBox, czBox, radiusBox, stagesBox, waitBox, shrinkBox, dmgBox;
 
     public ZoneControlScreen(BlockPos origin) {
         super(Component.literal("Генератор газовой зоны"));
@@ -43,111 +43,79 @@ public class ZoneControlScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-        panelW = Math.min(430, this.width - 14);
-        panelH = Math.min(252, this.height - 14);
+        panelW = Math.min(454, this.width - 12);
+        panelH = Math.min(266, this.height - 12);
         panelLeft = (this.width - panelW) / 2;
         panelTop = (this.height - panelH) / 2;
 
-        mapX = panelLeft + 14;
-        mapY = panelTop + 34;
+        mapX = panelLeft + 12;
+        mapY = panelTop + 30;
 
-        int rx = mapX + mapSize + 14;
-        int rw = panelLeft + panelW - 14 - rx;
+        int rx = mapX + mapSize + 12;
+        int rw = panelLeft + panelW - 12 - rx;
         int halfW = (rw - 4) / 2;
+        int fieldW = 74;
 
-        // Стартовый радиус
-        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> {
-            startRadius = Mth.clamp(startRadius - 30.0F, 60.0F, 600.0F);
-            radiusBtn.setMessage(Component.literal("Радиус: " + (int) startRadius + "м"));
-        }).bounds(rx, panelTop + 34, 22, 18).build());
-        this.radiusBtn = this.addRenderableWidget(Button.builder(Component.literal("Радиус: " + (int) startRadius + "м"), b -> {})
-                .bounds(rx + 24, panelTop + 34, rw - 48, 18).build());
-        this.radiusBtn.active = false;
-        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> {
-            startRadius = Mth.clamp(startRadius + 30.0F, 60.0F, 600.0F);
-            radiusBtn.setMessage(Component.literal("Радиус: " + (int) startRadius + "м"));
-        }).bounds(rx + rw - 22, panelTop + 34, 22, 18).build());
+        // Поля центра X и Z под картой
+        this.cxBox = makeBox(mapX + 18, mapY + mapSize + 6, 54, String.valueOf((int) centerX));
+        this.czBox = makeBox(mapX + 94, mapY + mapSize + 6, 54, String.valueOf((int) centerZ));
 
-        // Стадии сужения
-        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> {
-            totalStages = Mth.clamp(totalStages - 1, 2, 6);
-            stagesBtn.setMessage(Component.literal("Стадий сужения: " + totalStages));
-        }).bounds(rx, panelTop + 56, 22, 18).build());
-        this.stagesBtn = this.addRenderableWidget(Button.builder(Component.literal("Стадий сужения: " + totalStages), b -> {})
-                .bounds(rx + 24, panelTop + 56, rw - 48, 18).build());
-        this.stagesBtn.active = false;
-        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> {
-            totalStages = Mth.clamp(totalStages + 1, 2, 6);
-            stagesBtn.setMessage(Component.literal("Стадий сужения: " + totalStages));
-        }).bounds(rx + rw - 22, panelTop + 56, 22, 18).build());
-
-        // Время ожидания
-        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> {
-            waitSec = Mth.clamp(waitSec - 5, 10, 180);
-            waitBtn.setMessage(Component.literal("Ожидание: " + waitSec + "с"));
-        }).bounds(rx, panelTop + 78, 22, 18).build());
-        this.waitBtn = this.addRenderableWidget(Button.builder(Component.literal("Ожидание: " + waitSec + "с"), b -> {})
-                .bounds(rx + 24, panelTop + 78, rw - 48, 18).build());
-        this.waitBtn.active = false;
-        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> {
-            waitSec = Mth.clamp(waitSec + 5, 10, 180);
-            waitBtn.setMessage(Component.literal("Ожидание: " + waitSec + "с"));
-        }).bounds(rx + rw - 22, panelTop + 78, 22, 18).build());
-
-        // Время сужения
-        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> {
-            shrinkSec = Mth.clamp(shrinkSec - 5, 10, 120);
-            shrinkBtn.setMessage(Component.literal("Сужение: " + shrinkSec + "с"));
-        }).bounds(rx, panelTop + 100, 22, 18).build());
-        this.shrinkBtn = this.addRenderableWidget(Button.builder(Component.literal("Сужение: " + shrinkSec + "с"), b -> {})
-                .bounds(rx + 24, panelTop + 100, rw - 48, 18).build());
-        this.shrinkBtn.active = false;
-        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> {
-            shrinkSec = Mth.clamp(shrinkSec + 5, 10, 120);
-            shrinkBtn.setMessage(Component.literal("Сужение: " + shrinkSec + "с"));
-        }).bounds(rx + rw - 22, panelTop + 100, 22, 18).build());
-
-        // Базовый урон (удваивается x2 на каждой стадии!)
-        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> {
-            baseDmg = Mth.clamp(Math.round((baseDmg - 0.5F) * 10.0F) / 10.0F, 0.5F, 4.0F);
-            dmgBtn.setMessage(Component.literal(String.format("Урон 1 ст: %.1f HP/с", baseDmg)));
-        }).bounds(rx, panelTop + 122, 22, 18).build());
-        this.dmgBtn = this.addRenderableWidget(Button.builder(Component.literal(String.format("Урон 1 ст: %.1f HP/с", baseDmg)), b -> {})
-                .bounds(rx + 24, panelTop + 122, rw - 48, 18).build());
-        this.dmgBtn.active = false;
-        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> {
-            baseDmg = Mth.clamp(Math.round((baseDmg + 0.5F) * 10.0F) / 10.0F, 0.5F, 4.0F);
-            dmgBtn.setMessage(Component.literal(String.format("Урон 1 ст: %.1f HP/с", baseDmg)));
-        }).bounds(rx + rw - 22, panelTop + 122, 22, 18).build());
-
-        // Сохранить (для автостарта после ракеты)
-        this.addRenderableWidget(Button.builder(Component.literal("§eСохранить для ракеты"), b -> {
-            sendPacket(0);
-            this.onClose();
-        }).bounds(rx, panelTop + 168, rw, 18).build());
-
-        // Запустить зону прямо сейчас
-        this.addRenderableWidget(Button.builder(Component.literal("§a▶ ЗАПУСТИТЬ ГАЗОВУЮ ЗОНУ"), b -> {
-            sendPacket(1);
-            this.onClose();
-        }).bounds(rx, panelTop + 190, rw, 22).build());
-
-        // Остановить зону + Закрыть
-        this.addRenderableWidget(Button.builder(Component.literal("§c■ Остановить"), b -> {
-            sendPacket(2);
-            this.onClose();
-        }).bounds(rx, panelTop + 218, halfW, 18).build());
-        this.addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> this.onClose())
-                .bounds(rx + halfW + 4, panelTop + 218, halfW, 18).build());
-
-        // Кнопка центрирования на себе
         this.addRenderableWidget(Button.builder(Component.literal("Центр = моя позиция"), b -> {
             centerX = origin.getX();
             centerZ = origin.getZ();
-        }).bounds(mapX, mapY + mapSize + 24, mapSize, 18).build());
+            cxBox.setValue(String.valueOf((int) centerX));
+            czBox.setValue(String.valueOf((int) centerZ));
+        }).bounds(mapX, mapY + mapSize + 28, mapSize, 18).build());
+
+        // Правая колонка: прямой ввод ВСЕХ параметров без ограничений!
+        this.radiusBox = makeBox(rx + rw - fieldW, panelTop + 30, fieldW, String.valueOf((int) startRadius));
+        this.stagesBox = makeBox(rx + rw - fieldW, panelTop + 50, fieldW, String.valueOf(totalStages));
+        this.waitBox   = makeBox(rx + rw - fieldW, panelTop + 70, fieldW, String.valueOf(waitSec));
+        this.shrinkBox = makeBox(rx + rw - fieldW, panelTop + 90, fieldW, String.valueOf(shrinkSec));
+        this.dmgBox    = makeBox(rx + rw - fieldW, panelTop + 110, fieldW, String.valueOf(baseDmg));
+
+        this.addRenderableWidget(Button.builder(Component.literal("§eСохранить для ракеты"), b -> {
+            sendPacket(0);
+            this.onClose();
+        }).bounds(rx, panelTop + 158, rw, 18).build());
+
+        this.addRenderableWidget(Button.builder(Component.literal("§a▶ ЗАПУСТИТЬ ГАЗОВУЮ ЗОНУ"), b -> {
+            sendPacket(1);
+            this.onClose();
+        }).bounds(rx, panelTop + 182, rw, 22).build());
+
+        this.addRenderableWidget(Button.builder(Component.literal("§c■ Остановить"), b -> {
+            sendPacket(2);
+            this.onClose();
+        }).bounds(rx, panelTop + 210, halfW, 18).build());
+
+        this.addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> this.onClose())
+                .bounds(rx + halfW + 4, panelTop + 210, halfW, 18).build());
     }
 
+    private EditBox makeBox(int x, int y, int w, String val) {
+        EditBox box = new EditBox(this.font, x, y, w, 16, Component.literal(""));
+        box.setMaxLength(12);
+        box.setValue(val);
+        this.addRenderableWidget(box);
+        return box;
+    }
+
+    private void readAllFields() {
+        centerX = parseD(cxBox.getValue(), centerX);
+        centerZ = parseD(czBox.getValue(), centerZ);
+        startRadius = Math.max(5.0F, (float) parseD(radiusBox.getValue(), startRadius));
+        totalStages = Mth.clamp(parseI(stagesBox.getValue(), totalStages), 1, 30);
+        waitSec = Math.max(1, parseI(waitBox.getValue(), waitSec));
+        shrinkSec = Math.max(1, parseI(shrinkBox.getValue(), shrinkSec));
+        baseDmg = Math.max(0.1F, (float) parseD(dmgBox.getValue(), baseDmg));
+    }
+
+    private int parseI(String s, int fb) { try { return Integer.parseInt(s.trim()); } catch (Exception e) { return fb; } }
+    private double parseD(String s, double fb) { try { return Double.parseDouble(s.trim().replace(',', '.')); } catch (Exception e) { return fb; } }
+
     private void sendPacket(int mode) {
+        readAllFields();
         GasZoneManager.updateConfig(centerX, centerZ, startRadius, totalStages, waitSec, shrinkSec, baseDmg);
         ModMessages.sendToServer(new ConfigureZoneC2SPacket(
                 centerX, centerZ, startRadius, totalStages, waitSec, shrinkSec, baseDmg, mode));
@@ -156,10 +124,14 @@ public class ZoneControlScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0 && mouseX >= mapX && mouseX <= mapX + mapSize && mouseY >= mapY && mouseY <= mapY + mapSize) {
+            float curR = Math.max(50.0F, (float) parseD(radiusBox.getValue(), startRadius));
+            double span = curR * 2.5;
             double normX = (mouseX - mapX) / mapSize - 0.5;
             double normZ = (mouseY - mapY) / mapSize - 0.5;
-            centerX = Math.round(origin.getX() + normX * 600.0);
-            centerZ = Math.round(origin.getZ() + normZ * 600.0);
+            centerX = Math.round(origin.getX() + normX * span);
+            centerZ = Math.round(origin.getZ() + normZ * span);
+            cxBox.setValue(String.valueOf((int) centerX));
+            czBox.setValue(String.valueOf((int) centerZ));
             return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
@@ -171,34 +143,39 @@ public class ZoneControlScreen extends Screen {
         g.fill(panelLeft, panelTop, panelLeft + panelW, panelTop + panelH, 0xEE0B140E);
         g.renderOutline(panelLeft, panelTop, panelW, panelH, 0xFF38E868);
         g.fill(panelLeft + 1, panelTop + 1, panelLeft + panelW - 1, panelTop + 22, 0xFF142818);
-        g.drawCenteredString(this.font, "§a☢ ГЕНЕРАТОР ГАЗОВОЙ ЗОНЫ (УРОН ×2 НА СТАДИЮ)", panelLeft + panelW / 2, panelTop + 7, 0xFFFFFF);
+        g.drawCenteredString(this.font, "§a☢ ГЕНЕРАТОР ГАЗОВОЙ ЗОНЫ (БЕЗ ОГРАНИЧЕНИЙ)", panelLeft + panelW / 2, panelTop + 7, 0xFFFFFF);
 
-        // Схема кругов сужения слева
         g.fill(mapX, mapY, mapX + mapSize, mapY + mapSize, 0xFF0E1E12);
         g.renderOutline(mapX, mapY, mapSize, mapSize, 0xFF38A854);
 
-        int cxPx = mapX + (int) Mth.clamp((0.5 + (centerX - origin.getX()) / 600.0) * mapSize, 12, mapSize - 12);
-        int cyPx = mapY + (int) Mth.clamp((0.5 + (centerZ - origin.getZ()) / 600.0) * mapSize, 12, mapSize - 12);
-
-        // Рисуем кольца каждой стадии
-        for (int s = 0; s < totalStages; s++) {
-            float frac = (float) (totalStages - s) / totalStages;
-            int radPx = Math.max(5, (int) ((startRadius / 300.0F) * (mapSize * 0.44F) * frac));
-            int col = (s == 0) ? 0xFF38F068 : 0xAAEAD842;
-            drawCircleDots(g, cxPx, cyPx, radPx, col);
+        int previewStages = Mth.clamp(parseI(stagesBox.getValue(), totalStages), 1, 12);
+        int cxPx = mapX + mapSize / 2;
+        int cyPx = mapY + mapSize / 2;
+        for (int s = 0; s < previewStages; s++) {
+            float frac = (float) (previewStages - s) / previewStages;
+            int radPx = Math.max(5, (int) (mapSize * 0.44F * frac));
+            drawCircleDots(g, cxPx, cyPx, radPx, (s == 0) ? 0xFF38F068 : 0xAAEAD842);
         }
         g.fill(cxPx - 2, cyPx - 2, cxPx + 3, cyPx + 3, 0xFFFFFFFF);
 
-        g.drawString(this.font, String.format("§7Центр: §f%.0f, %.0f §7(ЛКМ)", centerX, centerZ), mapX, mapY + mapSize + 6, 0xFFFFFF);
+        g.drawString(this.font, "§7X:", mapX + 4, mapY + mapSize + 10, 0xFFFFFF);
+        g.drawString(this.font, "§7Z:", mapX + 80, mapY + mapSize + 10, 0xFFFFFF);
+        g.drawString(this.font, "§7(вводите любые числа!)", mapX, mapY + mapSize + 52, 0xAAAAAA);
 
-        // Предпросмотр прогрессии урона x2 на каждой стадии!
-        int rx = mapX + mapSize + 14;
+        int rx = mapX + mapSize + 12;
+        g.drawString(this.font, "§fСтартовый радиус (м):", rx, panelTop + 34, 0xFFFFFF);
+        g.drawString(this.font, "§fСтадий сужения (1-30):", rx, panelTop + 54, 0xFFFFFF);
+        g.drawString(this.font, "§fОжидание (сек):", rx, panelTop + 74, 0xFFFFFF);
+        g.drawString(this.font, "§fВремя сужения (сек):", rx, panelTop + 94, 0xFFFFFF);
+        g.drawString(this.font, "§fУрон 1-й стадии (HP/с):", rx, panelTop + 114, 0xFFFFFF);
+
+        float curDmg = Math.max(0.1F, (float) parseD(dmgBox.getValue(), baseDmg));
         StringBuilder sb = new StringBuilder("§cУрон ×2: §f");
-        for (int s = 0; s < Math.min(totalStages, 5); s++) {
+        for (int s = 0; s < Math.min(previewStages, 5); s++) {
             if (s > 0) sb.append("→");
-            sb.append(String.format("%.1f", baseDmg * (1 << s)));
+            sb.append(String.format("%.1f", curDmg * (1 << s)));
         }
-        g.drawString(this.font, sb.toString(), rx, panelTop + 147, 0xFFFFFF);
+        g.drawString(this.font, sb.toString(), rx, panelTop + 136, 0xFFFFFF);
 
         super.render(g, mouseX, mouseY, partialTick);
     }

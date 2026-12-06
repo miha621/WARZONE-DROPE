@@ -64,14 +64,15 @@ public class DropPlaneRenderer extends EntityRenderer<DropPlaneEntity> {
                        PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
         float yaw = Mth.rotLerp(partialTick, entity.yRotO, entity.getYRot());
         float time = entity.tickCount + partialTick;
-        float rampOpen = entity.getRampOpen();
+        float rampOpen = Mth.lerp(partialTick, entity.prevRampOpen, entity.smoothRampOpen);
         boolean green = entity.isGreenLight();
 
         poseStack.pushPose();
         // Выравниваем локальную ось +Z модели строго вдоль направления полёта самолёта
         poseStack.mulPose(Axis.YP.rotationDegrees(-yaw));
         // Лёгкое покачивание крыльями в полёте
-        poseStack.mulPose(Axis.XP.rotationDegrees(entity.getPitchDeg()));
+        float smoothPitch = Mth.lerp(partialTick, entity.prevPitchDeg, entity.smoothPitchDeg);
+        poseStack.mulPose(Axis.XP.rotationDegrees(smoothPitch));
         float roll = (entity.getPhase() == DropPlaneEntity.PHASE_BOARDING) ? 0.0F : Mth.sin(time * 0.06F) * 1.1F;
         poseStack.mulPose(Axis.ZP.rotationDegrees(roll));
 

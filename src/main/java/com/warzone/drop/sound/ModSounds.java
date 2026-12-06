@@ -13,6 +13,9 @@ public class ModSounds {
             DeferredRegister.create(ForgeRegistries.SOUND_EVENTS, WarzoneDropMod.MOD_ID);
 
     public static final RegistryObject<SoundEvent> ENGINE_ROAR = register("engine_roar");
+    public static final RegistryObject<SoundEvent> CABIN_HUM = register("cabin_hum");
+    public static final RegistryObject<SoundEvent> GAS_MASK_ON = register("gas_mask_on");
+    public static final RegistryObject<SoundEvent> GAS_MASK_OFF = register("gas_mask_off");
     public static final RegistryObject<SoundEvent> PROP_PULSE = register("prop_pulse");
     public static final RegistryObject<SoundEvent> RAMP_OPEN = register("ramp_open");
     public static final RegistryObject<SoundEvent> RED_BEEP = register("red_beep");

@@ -14,12 +14,12 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
 /**
- * 3D-рендерер баллистической газовой ракеты (корпус, боеголовка с зелёной полосой,
- * 4 стабилизатора и светящийся огненный факел двигателя).
+ * 3D-рендерер баллистической газовой ракеты с субкадровой (60-240 FPS) интерполяцией дуги!
  */
 public class GasMissileRenderer extends EntityRenderer<GasMissileEntity> {
     public static final ResourceLocation TEX =
@@ -30,55 +30,58 @@ public class GasMissileRenderer extends EntityRenderer<GasMissileEntity> {
     private static final float[] UV_FINS = {0.02F, 0.52F, 0.48F, 0.98F};
     private static final float[] UV_FLAME = {0.52F, 0.52F, 0.98F, 0.98F};
 
-    public GasMissileRenderer(EntityRendererProvider.Context ctx) {
-        super(ctx);
-    }
-
+    public GasMissileRenderer(EntityRendererProvider.Context ctx) { super(ctx); }
     @Override
-    public ResourceLocation getTextureLocation(GasMissileEntity entity) {
-        return TEX;
-    }
-
+    public ResourceLocation getTextureLocation(GasMissileEntity entity) { return TEX; }
     @Override
-    public boolean shouldRender(GasMissileEntity entity, Frustum frustum, double x, double y, double z) {
-        return !entity.isExploded();
-    }
+    public boolean shouldRender(GasMissileEntity entity, Frustum frustum, double x, double y, double z) { return !entity.isExploded(); }
 
     @Override
     public void render(GasMissileEntity entity, float entityYaw, float partialTick,
                        PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
         if (entity.isExploded()) return;
 
-        float yaw = Mth.rotLerp(partialTick, entity.yRotO, entity.getYRot());
-        float pitch = Mth.lerp(partialTick, entity.xRotO, entity.getXRot());
-        float time = entity.tickCount + partialTick;
+        float smoothT = Mth.clamp((entity.clientAgeSmooth + partialTick) / (float) GasMissileEntity.FLIGHT_TICKS, 0.0F, 1.0F);
+        Vec3 exactPos = entity.sampleArc(smoothT);
+        Vec3 interpEntPos = new Vec3(
+                Mth.lerp(partialTick, entity.xo, entity.getX()),
+                Mth.lerp(partialTick, entity.yo, entity.getY()),
+                Mth.lerp(partialTick, entity.zo, entity.getZ())
+        );
+        Vec3 delta = exactPos.subtract(interpEntPos);
+
+        Vec3 vel = entity.sampleVelocity(smoothT);
+        float yaw = entity.getYRot();
+        float pitch = entity.getXRot();
+        if (vel.lengthSqr() > 0.0001) {
+            double horiz = Math.hypot(vel.x, vel.z);
+            yaw = (float) Math.toDegrees(Math.atan2(-vel.x, vel.z));
+            pitch = (float) -Math.toDegrees(Math.atan2(vel.y, Math.max(0.001, horiz)));
+        }
+
+        float time = entity.clientAgeSmooth + partialTick;
 
         poseStack.pushPose();
-        // Направляем ось +Z модели строго вдоль вектора полёта ракеты
+        poseStack.translate(delta.x, delta.y, delta.z);
         poseStack.mulPose(Axis.YP.rotationDegrees(-yaw));
         poseStack.mulPose(Axis.XP.rotationDegrees(pitch));
-        poseStack.mulPose(Axis.ZP.rotationDegrees(time * 8.0F)); // Лёгкое вращение вокруг оси
+        poseStack.mulPose(Axis.ZP.rotationDegrees(time * 9.0F));
 
         VertexConsumer vc = buffer.getBuffer(RenderType.entityCutoutNoCull(TEX));
         int light = Math.max(packedLight, LightTexture.pack(12, 15));
 
-        // Основной цилиндрический корпус ракеты (длина 8.5 блоков по Z)
         box(poseStack, vc, -0.78F, -0.78F, -4.0F, 0.78F, 0.78F, 2.2F, UV_BODY, light);
-        // Красная боеголовка с зелёным газовым кольцом
         box(poseStack, vc, -0.68F, -0.68F, 2.2F, 0.68F, 0.68F, 4.0F, UV_WARHEAD, light);
         box(poseStack, vc, -0.44F, -0.44F, 4.0F, 0.44F, 0.44F, 5.1F, UV_WARHEAD, light);
         box(poseStack, vc, -0.22F, -0.22F, 5.1F, 0.22F, 0.22F, 5.8F, UV_WARHEAD, light);
 
-        // 4 хвостовых стабилизатора
         box(poseStack, vc, -0.10F, -2.05F, -4.2F, 0.10F, 2.05F, -2.2F, UV_FINS, light);
         box(poseStack, vc, -2.05F, -0.10F, -4.2F, 2.05F, 0.10F, -2.2F, UV_FINS, light);
-        // Сопло двигателя
         box(poseStack, vc, -0.58F, -0.58F, -4.65F, 0.58F, 0.58F, -4.0F, UV_FINS, light);
 
-        // Пульсирующий ярко-огненный факел позади сопла (FULL_BRIGHT)
-        float flameLen = 2.6F + Mth.sin(time * 1.9F) * 0.55F;
+        float flameLen = 2.8F + Mth.sin(time * 2.1F) * 0.55F;
         box(poseStack, vc, -0.48F, -0.48F, -4.65F - flameLen, 0.48F, 0.48F, -4.65F, UV_FLAME, LightTexture.FULL_BRIGHT);
-        box(poseStack, vc, -0.26F, -0.26F, -4.65F - flameLen * 1.45F, 0.26F, 0.26F, -4.65F - flameLen, UV_FLAME, LightTexture.FULL_BRIGHT);
+        box(poseStack, vc, -0.26F, -0.26F, -4.65F - flameLen * 1.5F, 0.26F, 0.26F, -4.65F - flameLen, UV_FLAME, LightTexture.FULL_BRIGHT);
 
         poseStack.popPose();
     }

@@ -2,6 +2,7 @@ package com.warzone.drop.client;
 
 import com.warzone.drop.WarzoneDropMod;
 import com.warzone.drop.data.DropManager;
+import com.warzone.drop.data.WarzonePlayerData;
 import com.warzone.drop.entity.CutsceneCameraEntity;
 import com.warzone.drop.entity.DropPlaneEntity;
 import com.warzone.drop.entity.GasMissileEntity;
@@ -12,6 +13,7 @@ import com.warzone.drop.network.JumpFromPlaneC2SPacket;
 import com.warzone.drop.network.ModMessages;
 import com.warzone.drop.network.ParachuteActionC2SPacket;
 import com.warzone.drop.network.PlacePingC2SPacket;
+import com.warzone.drop.network.SelfReviveC2SPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
@@ -31,27 +33,35 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+
 /**
- * Клиентский контроллер всех катсцен Warzone v2.0.0 и тактического HUD:
- * 1. Катсцены: Взлёт C-130 -> Пуск, падение и взрыв ракеты с выбросом зелёного газа ->
- *    Вылет C-130 из-за облаков -> Пролёт камеры в грузовом отсеке -> Зелёный свет и прыжок!
- * 2. Тактические метки (Ping на Z) — работают даже из самолёта и в полёте.
- * 3. HUD: статус Газовой зоны (стадия, таймер, множитель x2/x4/x8), рамка Противогаза и таймер фильтра,
- *    3 синих слота Бронепластин, мини-радар БПЛА и зелёная дымка газа.
+ * Единый клиентский контроллер (Warzone v2.1.0):
+ * - Идеально плавные 60-240 FPS катсцены (интерполяция углов и позиций по partialTick + smoothstep).
+ * - Непрерывный звук двигателей C-130 (Warzone) + глубокий гул внутри фюзеляжа.
+ * - Анимация авто-надевания / авто-снятия противогаза при входе/выходе из газа.
+ * - Управление в НОКАУТЕ (медленное отползание без прыжка + удержание [R] для самореанимации со шприцом).
  */
 @Mod.EventBusSubscriber(modid = WarzoneDropMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public class CutsceneAndHudHandler {
     private static CutsceneCameraEntity cameraDummy = null;
     private static int lastPhase = -1;
     private static boolean cutsceneActive = false;
-    private static float targetCamYaw = 0.0F;
-    private static float targetCamPitch = 0.0F;
-    private static float targetCamRoll = 0.0F;
+
+    private static float prevCamYaw = 0.0F, targetCamYaw = 0.0F;
+    private static float prevCamPitch = 0.0F, targetCamPitch = 0.0F;
+    private static float prevCamRoll = 0.0F, targetCamRoll = 0.0F;
     private static int missileFlashTicks = 0;
 
     private static boolean wasJumpDown = false;
     private static boolean wasSneakDown = false;
+    private static boolean wasReviveHeld = false;
     private static int letterboxTicks = 0;
+
+    private static final Map<Integer, PlaneSoundInstances.EngineRoarSound> ENGINE_SOUNDS = new HashMap<>();
+    private static PlaneSoundInstances.CabinHumSound activeCabinSound = null;
 
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
@@ -67,7 +77,10 @@ public class CutsceneAndHudHandler {
         ClientDropState.tickClient();
         if (missileFlashTicks > 0) missileFlashTicks--;
 
-        // Тактическая метка (Ping на клавишу Z) — работает всегда (даже в самолёте и в полёте!)
+        // Запускаем непрерывные звуки двигателей C-130 и гул кабины для всех самолётов в мире
+        managePlaneSounds(mc, player);
+
+        // Тактическая метка (Ping на Z)
         while (ModKeyBindings.PING_KEY.consumeClick()) {
             if (mc.screen == null) {
                 HitResult hit = player.pick(260.0D, 0.0F, false);
@@ -76,6 +89,14 @@ public class CutsceneAndHudHandler {
                         : player.getEyePosition().add(player.getLookAngle().scale(80.0));
                 ModMessages.sendToServer(new PlacePingC2SPacket(pos.x, pos.y, pos.z));
             }
+        }
+
+        // Обработка состояния НОКАУТА (отползание + кнопка [R] или ПКМ шприцом для самореанимации)
+        if (ClientDropState.localDowned) {
+            handleDownedControls(mc, player);
+        } else if (wasReviveHeld) {
+            wasReviveHeld = false;
+            ModMessages.sendToServer(new SelfReviveC2SPacket(false));
         }
 
         boolean jumpDown = mc.options.keyJump.isDown();
@@ -125,6 +146,69 @@ public class CutsceneAndHudHandler {
         wasSneakDown = sneakDown;
     }
 
+    private static void managePlaneSounds(Minecraft mc, LocalPlayer player) {
+        // Очищаем остановленные звуки двигателей
+        Iterator<Map.Entry<Integer, PlaneSoundInstances.EngineRoarSound>> it = ENGINE_SOUNDS.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Integer, PlaneSoundInstances.EngineRoarSound> entry = it.next();
+            if (entry.getValue().isStopped() || mc.level.getEntity(entry.getKey()) == null) {
+                it.remove();
+            }
+        }
+
+        for (Entity e : mc.level.entitiesForRendering()) {
+            if (e instanceof DropPlaneEntity plane && plane.isAlive()) {
+                if (!ENGINE_SOUNDS.containsKey(plane.getId())) {
+                    PlaneSoundInstances.EngineRoarSound engSound = new PlaneSoundInstances.EngineRoarSound(plane);
+                    ENGINE_SOUNDS.put(plane.getId(), engSound);
+                    mc.getSoundManager().play(engSound);
+                }
+            }
+        }
+
+        // Гул фюзеляжа внутри отсека, когда игрок сидит в C-130
+        if (player.getVehicle() instanceof DropPlaneEntity plane) {
+            if (activeCabinSound == null || activeCabinSound.isStopped()) {
+                activeCabinSound = new PlaneSoundInstances.CabinHumSound(plane);
+                mc.getSoundManager().play(activeCabinSound);
+            }
+        } else if (activeCabinSound != null) {
+            activeCabinSound = null;
+        }
+    }
+
+    private static void handleDownedControls(Minecraft mc, LocalPlayer player) {
+        // Запрещаем прыгать и спринтовать в нокауте, ограничиваем скорость до плавного отползания
+        player.setSprinting(false);
+        Vec3 vel = player.getDeltaMovement();
+        double maxCrawl = ClientDropState.localReviving ? 0.0 : 0.085;
+        double hSpd = Math.hypot(vel.x, vel.z);
+        double vx = vel.x, vz = vel.z;
+        if (hSpd > maxCrawl) {
+            double scale = maxCrawl / hSpd;
+            vx *= scale;
+            vz *= scale;
+        }
+        double vy = vel.y > 0.0 ? 0.0 : vel.y;
+        player.setDeltaMovement(vx, vy, vz);
+
+        boolean holdingKey = mc.screen == null && (
+                ModKeyBindings.SELF_REVIVE_KEY.isDown()
+                || (mc.options.keyUse.isDown() && (player.getMainHandItem().is(ModItems.SELF_REVIVE.get())
+                        || player.getOffhandItem().is(ModItems.SELF_REVIVE.get())))
+        );
+
+        if (holdingKey != wasReviveHeld) {
+            wasReviveHeld = holdingKey;
+            ModMessages.sendToServer(new SelfReviveC2SPacket(holdingKey));
+        }
+    }
+
+    private static float smoothstep(float t) {
+        float c = Mth.clamp(t, 0.0F, 1.0F);
+        return c * c * (3.0F - 2.0F * c);
+    }
+
     private static void updateCutsceneCamera(Minecraft mc, DropPlaneEntity plane, int phase, int pTicks) {
         if (cameraDummy == null || cameraDummy.level() != mc.level) {
             cameraDummy = new CutsceneCameraEntity(ModEntities.CUTSCENE_CAMERA.get(), mc.level);
@@ -134,71 +218,75 @@ public class CutsceneAndHudHandler {
         Vec3 camPos;
         Vec3 lookTarget;
         float baseRoll = 0.0F;
-        float shake = 0.45F;
+        float shake = 0.35F;
 
         if (phase == DropPlaneEntity.PHASE_TAKEOFF) {
-            // Камера сбоку-сзади провожает взлетающий C-130 в небо
-            float t = Mth.clamp(pTicks / (float) DropPlaneEntity.TAKEOFF_DURATION, 0.0F, 1.0F);
-            camPos = plane.localToWorld(Mth.lerp(t, 16.0, 21.0), Mth.lerp(t, 2.2, 6.5), Mth.lerp(t, -12.0, -22.0));
+            float t = smoothstep(pTicks / (float) DropPlaneEntity.TAKEOFF_DURATION);
+            camPos = plane.localToWorld(Mth.lerp(t, 15.5, 21.5), Mth.lerp(t, 2.2, 7.2), Mth.lerp(t, -12.0, -23.0));
             lookTarget = plane.localToWorld(0.0, 2.5, 4.0);
-            shake = 0.75F;
-            baseRoll = -3.0F;
+            shake = 0.55F;
+            baseRoll = -2.8F;
         } else if (phase == DropPlaneEntity.PHASE_MISSILE_CUTSCENE) {
-            // Камера следит за пуском, падением и взрывом баллистической ракеты с выбросом зелёного газа!
             Entity mEnt = mc.level.getEntity(plane.getMissileEntityId());
             if (mEnt instanceof GasMissileEntity missile) {
                 if (!missile.isExploded()) {
-                    float t = Mth.clamp(missile.getAgeTicks() / (float) GasMissileEntity.FLIGHT_TICKS, 0.0F, 1.0F);
-                    Vec3 mPos = missile.position();
-                    camPos = mPos.add(Mth.lerp(t, 16.0, 24.0), Mth.lerp(t, 4.0, 14.0), Mth.lerp(t, 14.0, -18.0));
+                    float t = Mth.clamp(missile.clientAgeSmooth / (float) GasMissileEntity.FLIGHT_TICKS, 0.0F, 1.0F);
+                    float st = smoothstep(t);
+                    Vec3 mPos = missile.sampleArc(t);
+                    camPos = mPos.add(Mth.lerp(st, 16.0, 25.0), Mth.lerp(st, 4.0, 15.0), Mth.lerp(st, 15.0, -18.0));
                     lookTarget = mPos;
-                    shake = 0.85F;
+                    shake = 0.50F;
                 } else {
                     int post = missile.getAgeTicks() - GasMissileEntity.FLIGHT_TICKS;
                     if (post <= 2) missileFlashTicks = 14;
                     Vec3 imp = missile.getImpactPos();
-                    camPos = imp.add(38.0 + post * 0.4, 24.0 + post * 0.35, 38.0);
+                    float st = smoothstep(post / 45.0F);
+                    camPos = imp.add(Mth.lerp(st, 36.0, 56.0), Mth.lerp(st, 22.0, 38.0), Mth.lerp(st, 36.0, 56.0));
                     lookTarget = imp.add(0.0, 6.0, 0.0);
-                    shake = post < 22 ? 2.4F * (1.0F - post / 22.0F) : 0.25F;
+                    shake = post < 22 ? 1.8F * (1.0F - post / 22.0F) : 0.18F;
                 }
             } else {
                 camPos = plane.localToWorld(14.0, 5.0, 18.0);
                 lookTarget = plane.position();
             }
         } else if (phase == DropPlaneEntity.PHASE_APPROACH) {
-            // Вылет C-130 из-за облаков
-            float t = Mth.clamp(pTicks / (float) DropPlaneEntity.APPROACH_DURATION, 0.0F, 1.0F);
-            camPos = plane.localToWorld(Mth.lerp(t, 12.5, -9.5), Mth.lerp(t, 0.5, 4.2), Mth.lerp(t, 26.0, 14.0));
+            float t = smoothstep(pTicks / (float) DropPlaneEntity.APPROACH_DURATION);
+            camPos = plane.localToWorld(Mth.lerp(t, 13.0, -9.5), Mth.lerp(t, 0.4, 4.2), Mth.lerp(t, 26.5, 14.0));
             lookTarget = plane.localToWorld(0.0, 2.0, 2.5);
-            baseRoll = 4.5F;
-            shake = 0.55F;
+            baseRoll = 4.0F * (1.0F - t * 0.4F);
+            shake = 0.40F;
         } else {
-            // Внутри грузового отсека мимо отряда к открывающейся рампе
-            float t = Mth.clamp(pTicks / (float) DropPlaneEntity.CARGO_INTRO_DURATION, 0.0F, 1.0F);
-            camPos = plane.localToWorld(Mth.sin(t * (float) Math.PI) * 0.25, Mth.lerp(t, 2.25, 1.85), Mth.lerp(t, 4.6, 0.6));
+            float t = smoothstep(pTicks / (float) DropPlaneEntity.CARGO_INTRO_DURATION);
+            camPos = plane.localToWorld(Mth.sin(t * (float) Math.PI) * 0.22, Mth.lerp(t, 2.25, 1.85), Mth.lerp(t, 4.6, 0.6));
             lookTarget = plane.localToWorld(0.0, Mth.lerp(t, 1.45, 0.85), -8.5);
-            shake = 0.35F;
+            shake = 0.26F;
         }
-
-        if (phaseJustChanged) {
-            cameraDummy.xo = camPos.x; cameraDummy.yo = camPos.y; cameraDummy.zo = camPos.z;
-        } else {
-            cameraDummy.xo = cameraDummy.getX(); cameraDummy.yo = cameraDummy.getY(); cameraDummy.zo = cameraDummy.getZ();
-        }
-        cameraDummy.setPosRaw(camPos.x, camPos.y, camPos.z);
 
         Vec3 diff = lookTarget.subtract(camPos);
         double horiz = Math.hypot(diff.x, diff.z);
         float yaw = (float) Math.toDegrees(Math.atan2(-diff.x, diff.z));
         float pitch = (float) -Math.toDegrees(Math.atan2(diff.y, Math.max(0.001, horiz)));
 
-        float time = plane.tickCount * 0.65F;
-        targetCamYaw = yaw + Mth.sin(time * 1.3F) * shake * 0.5F;
-        targetCamPitch = pitch + Mth.cos(time * 1.7F) * shake * 0.4F;
-        targetCamRoll = baseRoll + Mth.sin(time * 1.1F) * shake;
+        float time = plane.tickCount * 0.55F;
+        float newYaw = yaw + Mth.sin(time * 1.2F) * shake * 0.45F;
+        float newPitch = pitch + Mth.cos(time * 1.5F) * shake * 0.35F;
+        float newRoll = baseRoll + Mth.sin(time * 1.0F) * shake;
 
-        cameraDummy.yRotO = cameraDummy.getYRot();
-        cameraDummy.xRotO = cameraDummy.getXRot();
+        if (phaseJustChanged) {
+            cameraDummy.xo = camPos.x; cameraDummy.yo = camPos.y; cameraDummy.zo = camPos.z;
+            prevCamYaw = newYaw; prevCamPitch = newPitch; prevCamRoll = newRoll;
+        } else {
+            cameraDummy.xo = cameraDummy.getX(); cameraDummy.yo = cameraDummy.getY(); cameraDummy.zo = cameraDummy.getZ();
+            prevCamYaw = targetCamYaw; prevCamPitch = targetCamPitch; prevCamRoll = targetCamRoll;
+        }
+        cameraDummy.setPosRaw(camPos.x, camPos.y, camPos.z);
+
+        targetCamYaw = newYaw;
+        targetCamPitch = newPitch;
+        targetCamRoll = newRoll;
+
+        cameraDummy.yRotO = prevCamYaw;
+        cameraDummy.xRotO = prevCamPitch;
         cameraDummy.setYRot(targetCamYaw);
         cameraDummy.setXRot(targetCamPitch);
 
@@ -240,9 +328,13 @@ public class CutsceneAndHudHandler {
     @SubscribeEvent
     public static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
         if (cutsceneActive) {
-            event.setYaw(targetCamYaw);
-            event.setPitch(targetCamPitch);
-            event.setRoll(targetCamRoll);
+            float pt = (float) event.getPartialTick();
+            event.setYaw(Mth.rotLerp(pt, prevCamYaw, targetCamYaw));
+            event.setPitch(Mth.lerp(pt, prevCamPitch, targetCamPitch));
+            event.setRoll(Mth.lerp(pt, prevCamRoll, targetCamRoll));
+        } else if (ClientDropState.localDowned) {
+            // Лёгкий драматичный наклон камеры в нокауте
+            event.setRoll(event.getRoll() + 7.5F);
         }
     }
 
@@ -277,25 +369,30 @@ public class CutsceneAndHudHandler {
         GuiGraphics g = event.getGuiGraphics();
         int w = event.getWindow().getGuiScaledWidth();
         int h = event.getWindow().getGuiScaledHeight();
+        float pt = event.getPartialTick();
 
-        // 1. Вспышка взрыва ракеты
         if (missileFlashTicks > 0) {
             int alpha = (int) ((missileFlashTicks / 14.0F) * 210.0F);
             g.fill(0, 0, w, h, (alpha << 24) | 0x98FF70);
         }
 
-        // 2. Зелёная ядовитая пелена газа + оверлей Противогаза (если в газе или маска надета на голову)
+        // Зелёная пелена газа + плавно анимированная рамка Противогаза (опускается/поднимается при авто-надевании!)
+        float curR = ClientDropState.getInterpolatedZoneRadius(pt);
         boolean inGas = ClientDropState.zoneActive
                 && !(player.getVehicle() instanceof DropPlaneEntity)
-                && Math.hypot(player.getX() - ClientDropState.zoneCenterX, player.getZ() - ClientDropState.zoneCenterZ) > ClientDropState.zoneCurrentRadius;
+                && Math.hypot(player.getX() - ClientDropState.zoneCenterX, player.getZ() - ClientDropState.zoneCenterZ) > curR;
         ItemStack mask = findLocalGasMask(player);
         boolean wearingMaskHead = player.getItemBySlot(EquipmentSlot.HEAD).is(ModItems.GAS_MASK.get());
-        boolean maskActiveInGas = inGas && !mask.isEmpty() && GasMaskItem.hasWorkingFilter(mask);
 
-        if (wearingMaskHead || maskActiveInGas) {
-            // Тёмная тактическая рамка очков противогаза по краям экрана
-            int rim = 12;
-            int col = 0xAA0A100D;
+        // Плавная анимация опускания/снятия визора противогаза
+        float maskCover = wearingMaskHead ? 1.0F : 0.0F;
+        if (ClientDropState.gasMaskAnimTicks > 0) {
+            float prog = 1.0F - (ClientDropState.gasMaskAnimTicks - pt) / (float) ClientDropState.GAS_MASK_ANIM_MAX;
+            maskCover = ClientDropState.gasMaskPuttingOn ? smoothstep(prog) : (1.0F - smoothstep(prog));
+        }
+        if (maskCover > 0.02F) {
+            int rim = Math.max(1, (int) (15 * maskCover));
+            int col = ((int) (185 * maskCover) << 24) | 0x0A100D;
             g.fill(0, 0, w, rim, col);
             g.fill(0, h - rim, w, h, col);
             g.fill(0, rim, rim, h - rim, col);
@@ -303,14 +400,14 @@ public class CutsceneAndHudHandler {
         }
 
         if (inGas) {
-            int gasTint = maskActiveInGas ? 0x2628A838 : 0x5824C834;
-            g.fill(0, 0, w, h, gasTint);
-            if (!maskActiveInGas) {
+            boolean protectedByMask = wearingMaskHead && GasMaskItem.hasWorkingFilter(player.getItemBySlot(EquipmentSlot.HEAD));
+            g.fill(0, 0, w, h, protectedByMask ? 0x2628A838 : 0x5C24C834);
+            if (!protectedByMask) {
                 g.drawCenteredString(mc.font, "§c⚠ ВЫ В ЯДОВИТОМ ГАЗЕ! ВЕРНИТЕСЬ В ЗОНУ!", w / 2, 42, 0xFFFFFF);
             }
         }
 
-        // 3. Кинематографические полосы и субтитры катсцены
+        // Кинематографические полосы
         if (letterboxTicks > 0) {
             int barH = (int) ((letterboxTicks / 12.0F) * (h * 0.11F));
             g.fill(0, 0, w, barH, 0xFF050709);
@@ -322,36 +419,62 @@ public class CutsceneAndHudHandler {
             return;
         }
 
-        // 4. ВЕРХНИЙ ЛЕВЫЙ БЛОК: Статус Газовой зоны (Стадия, Таймер, Множитель урона x2/x4/x8)
+        // HUD НОКАУТА И САМОРЕАНИМАЦИИ (кровавая виньетка + таймер кровотечения + шкала [R])
+        if (ClientDropState.localDowned) {
+            int redRim = 14;
+            g.fill(0, 0, w, h, 0x2A6E0808);
+            g.fill(0, 0, w, redRim, 0x888E0A0A);
+            g.fill(0, h - redRim, w, h, 0x888E0A0A);
+
+            int cx = w / 2;
+            int cy = h / 2 + 24;
+            int bleedSec = Math.max(0, (ClientDropState.localBleedoutTicks + 19) / 20);
+            g.drawCenteredString(mc.font, "§c§lВЫ В НОКАУТЕ — ПОЛЗИТЕ В УКРЫТИЕ! §f(" + bleedSec + "с)", cx, cy, 0xFFFFFF);
+
+            boolean hasSyringe = WarzonePlayerData.hasSelfReviveSyringe(player);
+            if (ClientDropState.localReviving) {
+                int bw = 136, bh = 8, bx = cx - bw / 2, by = cy + 16;
+                float frac = Mth.clamp(ClientDropState.localReviveTicks / (float) WarzonePlayerData.SELF_REVIVE_NEEDED_TICKS, 0.0F, 1.0F);
+                g.fill(bx - 1, by - 1, bx + bw + 1, by + bh + 1, 0xDD0A140E);
+                g.fill(bx, by, bx + (int) (bw * frac), by + bh, 0xFF3CF078);
+                g.renderOutline(bx - 1, by - 1, bw + 2, bh + 2, 0xFF42FF88);
+                g.drawCenteredString(mc.font, String.format("§aСАМОРЕАНИМАЦИЯ... %.0f%%", frac * 100.0F), cx, by + 12, 0xFFFFFF);
+            } else if (hasSyringe) {
+                g.drawCenteredString(mc.font, "§fУдерживайте §a[ R ] §f(или ПКМ шприцом) для самореанимации!", cx, cy + 16, 0xFFFFFF);
+            } else {
+                g.drawCenteredString(mc.font, "§7Нет шприца самореанимации в инвентаре", cx, cy + 16, 0xFFFFFF);
+            }
+        }
+
+        // Статус Газовой зоны
         if (ClientDropState.zoneActive) {
-            int bx = 10, by = 10, bw = 152, bh = 52;
+            int bx = 10, by = 10, bw = 156, bh = 52;
             g.fill(bx, by, bx + bw, by + bh, 0xBB08140C);
             g.renderOutline(bx, by, bw, bh, ClientDropState.zoneShrinking ? 0xFFE84238 : 0xFF38E868);
 
-            int mult = 1 << Math.max(0, ClientDropState.zoneStage - 1);
-            float dmg = ClientDropState.zoneBaseDamage * mult;
+            double mult = Math.pow(2.0, Math.min(20, Math.max(0, ClientDropState.zoneStage - 1)));
+            float dmg = (float) (ClientDropState.zoneBaseDamage * mult);
             int sec = Math.max(0, (ClientDropState.zoneTimerTicks + 19) / 20);
             String stateStr = ClientDropState.zoneShrinking ? "§cСУЖЕНИЕ!" : "§aДО СУЖЕНИЯ:";
 
-            g.drawString(mc.font, String.format("§a☢ ЗОНА §f%d/%d  §c×%d (%.1f HP)",
+            g.drawString(mc.font, String.format("§a☢ ЗОНА §f%d/%d  §c×%.0f (%.1f)",
                     ClientDropState.zoneStage, ClientDropState.zoneTotalStages, mult, dmg), bx + 6, by + 5, 0xFFFFFF);
             g.drawString(mc.font, String.format("%s §e%d:%02d", stateStr, sec / 60, sec % 60), bx + 6, by + 18, 0xFFFFFF);
 
             double distToCenter = Math.hypot(player.getX() - ClientDropState.zoneCenterX, player.getZ() - ClientDropState.zoneCenterZ);
-            double distEdge = ClientDropState.zoneCurrentRadius - distToCenter;
+            double distEdge = curR - distToCenter;
             String edgeTxt = distEdge >= 0
                     ? String.format("§7До газа: §a%.0fм", distEdge)
                     : String.format("§cВ ГАЗЕ! До зоны: §e%.0fм", -distEdge);
             g.drawString(mc.font, edgeTxt, bx + 6, by + 31, 0xFFFFFF);
-            g.drawString(mc.font, "§7[Z] — Тактическая метка", bx + 6, by + 42, 0xFFFFFF);
+            g.drawString(mc.font, "§7[Z] Метка  |  [R] Самореаним.", bx + 6, by + 42, 0xFFFFFF);
         }
 
-        // 5. ПРАВЫЙ ВЕРХНИЙ БЛОК: Мини-радар БПЛА (когда БПЛА активен)
         if (ClientDropState.localUavTicks > 0) {
             renderUavMinimap(mc, g, player, w - 88, 10, 78);
         }
 
-        // 6. ИНДИКАТОР ПРОТИВОГАЗА И ФИЛЬТРА (справа внизу)
+        // Индикатор противогаза справа внизу
         if (!mask.isEmpty()) {
             int ticks = GasMaskItem.getFilterTicks(mask);
             int gx = w - 122, gy = h - 36, gw = 112, gh = 26;
@@ -369,11 +492,9 @@ public class CutsceneAndHudHandler {
             g.fill(gx + 6, gy + 16, gx + 6 + (int) ((gw - 12) * frac), gy + 21, barCol);
         }
 
-        // 7. 3 СИНИХ СЛОТА БРОНЕПЛАСТИН WARZONE (над левой частью хотбара)
+        // 3 синих слота бронепластин
         if (ClientDropState.localArmorPoints > 0) {
-            int startX = w / 2 - 91;
-            int barY = h - 49;
-            int segW = 26;
+            int startX = w / 2 - 91, barY = h - 49, segW = 26;
             for (int i = 0; i < 3; i++) {
                 int sx = startX + i * (segW + 3);
                 int segPts = Mth.clamp(ClientDropState.localArmorPoints - i * 50, 0, 50);
@@ -382,12 +503,10 @@ public class CutsceneAndHudHandler {
             }
         }
 
-        // 8. HUD скайдайвинга / парашюта
         int state = ClientDropState.getLocalState();
         if (state == DropManager.STATE_SKYDIVING || state == DropManager.STATE_PARACHUTE) {
             int alt = (int) player.getY();
-            int cx = w / 2;
-            int py = h - 72;
+            int cx = w / 2, py = h - 72;
             if (state == DropManager.STATE_SKYDIVING) {
                 g.drawCenteredString(mc.font, "§eВЫСОТА: §f" + alt + " М  §7|  §eСВОБОДНОЕ ПАДЕНИЕ", cx, py - 13, 0xFFFFFF);
                 g.fill(cx - 98, py - 2, cx + 98, py + 13, 0xBB0A1216);
@@ -444,26 +563,19 @@ public class CutsceneAndHudHandler {
     private static void renderUavMinimap(Minecraft mc, GuiGraphics g, LocalPlayer player, int x, int y, int size) {
         g.fill(x, y, x + size, y + size, 0xCC06181E);
         g.renderOutline(x, y, size, size, 0xFF32D8FF);
-        int cx = x + size / 2;
-        int cy = y + size / 2;
+        int cx = x + size / 2, cy = y + size / 2;
         g.fill(cx - 1, cy - 1, cx + 2, cy + 2, 0xFFFFFFFF);
 
-        // Вращающийся луч радара
-        double sweepA = (player.tickCount * 0.14);
+        double sweepA = player.tickCount * 0.14;
         for (int r = 4; r < size / 2 - 2; r += 3) {
-            int sx = cx + (int) (Math.cos(sweepA) * r);
-            int sy = cy + (int) (Math.sin(sweepA) * r);
-            g.fill(sx, sy, sx + 2, sy + 2, 0x8838F0A8);
+            g.fill(cx + (int) (Math.cos(sweepA) * r), cy + (int) (Math.sin(sweepA) * r),
+                   cx + (int) (Math.cos(sweepA) * r) + 2, cy + (int) (Math.sin(sweepA) * r) + 2, 0x8838F0A8);
         }
-
-        // Враги и игроки (красные точки)
         for (ClientDropState.UavContact c : ClientDropState.UAV_CONTACTS) {
             int bx = cx + (int) Mth.clamp((c.relX / 110.0F) * (size / 2 - 4), -(size / 2 - 4), size / 2 - 4);
             int by = cy + (int) Mth.clamp((c.relZ / 110.0F) * (size / 2 - 4), -(size / 2 - 4), size / 2 - 4);
-            int col = c.isPlayer ? 0xFFFF2828 : 0xFFFF9628;
-            g.fill(bx - 1, by - 1, bx + 2, by + 2, col);
+            g.fill(bx - 1, by - 1, bx + 2, by + 2, c.isPlayer ? 0xFFFF2828 : 0xFFFF9628);
         }
-
         g.drawCenteredString(mc.font, String.format("§bБПЛА %dс", (ClientDropState.localUavTicks + 19) / 20),
                 cx, y + size + 3, 0xFFFFFF);
     }
@@ -471,10 +583,13 @@ public class CutsceneAndHudHandler {
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         restoreCamera(Minecraft.getInstance());
+        ENGINE_SOUNDS.clear();
+        activeCabinSound = null;
         cameraDummy = null;
         lastPhase = -1;
         letterboxTicks = 0;
         missileFlashTicks = 0;
+        wasReviveHeld = false;
         ClientDropState.reset();
     }
 }

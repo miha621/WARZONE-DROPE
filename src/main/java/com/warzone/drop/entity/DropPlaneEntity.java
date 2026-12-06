@@ -27,14 +27,10 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Транспортник C-130 (Warzone v2.0.0) с полной 4-этапной катсценой:
- * - PHASE_BOARDING (0): стоит на земле с опущенной рампой, игроки грузятся на борт по таймеру.
- * - PHASE_TAKEOFF (1): рампа закрывается, разгон с рёвом двигателей и взлёт в небо.
- * - PHASE_MISSILE_CUTSCENE (2): пуск баллистической ракеты -> падение -> взрыв -> выброс зелёного газа!
- * - PHASE_APPROACH (3): вылет C-130 из-за облаков с рёвом двигателей.
- * - PHASE_CARGO_BAY_INTRO (4): камера в грузовом отсеке, рампа открывается, мигает красный свет.
- * - PHASE_DROP_OPEN (5): зелёный свет и горн — свободный выбор момента прыжка [ПРОБЕЛ]!
- * - PHASE_FLY_OFF (6): авто-высадка оставшихся и уход самолёта вдаль.
+ * Транспортник C-130 (Warzone v2.1.0):
+ * - Идеально плавное движение и интерполяция (prevRampOpen, prevPitchDeg, защита от рывков lerpTo).
+ * - Настройки скорости, высоты, дистанции и времени погрузки БЕЗ искусственных ограничений.
+ * - Непрерывный реалистичный звук двигателей Warzone и гул фюзеляжа воспроизводятся на клиенте.
  */
 public class DropPlaneEntity extends Entity {
     public static final int PHASE_BOARDING = 0;
@@ -45,10 +41,10 @@ public class DropPlaneEntity extends Entity {
     public static final int PHASE_DROP_OPEN = 5;
     public static final int PHASE_FLY_OFF = 6;
 
-    public static final int TAKEOFF_DURATION = 80;        // 4.0 сек взлёта
-    public static final int MISSILE_DURATION = 140;       // 7.0 сек пуска, падения и взрыва ракеты + газа
-    public static final int APPROACH_DURATION = 90;       // 4.5 сек вылета C-130 из-за облаков
-    public static final int CARGO_INTRO_DURATION = 85;    // 4.25 сек катсцены в грузовом отсеке
+    public static final int TAKEOFF_DURATION = 90;
+    public static final int MISSILE_DURATION = 145;
+    public static final int APPROACH_DURATION = 95;
+    public static final int CARGO_INTRO_DURATION = 90;
 
     private static final EntityDataAccessor<Float> START_X = SynchedEntityData.defineId(DropPlaneEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> START_Y = SynchedEntityData.defineId(DropPlaneEntity.class, EntityDataSerializers.FLOAT);
@@ -65,9 +61,13 @@ public class DropPlaneEntity extends Entity {
     private static final EntityDataAccessor<Boolean> AUTO_PARACHUTE = SynchedEntityData.defineId(DropPlaneEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> MISSILE_ENTITY_ID = SynchedEntityData.defineId(DropPlaneEntity.class, EntityDataSerializers.INT);
 
+    // Клиентские плавные переменные для 60-240 FPS рендера без дёрганий
+    public float prevRampOpen = 0.0F;
+    public float smoothRampOpen = 0.0F;
+    public float prevPitchDeg = 0.0F;
+    public float smoothPitchDeg = 0.0F;
+
     private final List<UUID> pendingParticipants = new ArrayList<>();
-    private Vec3 takeoffOrigin = Vec3.ZERO;
-    private float takeoffYaw = 0.0F;
     private int flyOffTicks = 0;
 
     public DropPlaneEntity(EntityType<?> type, Level level) {
@@ -84,7 +84,8 @@ public class DropPlaneEntity extends Entity {
         this.entityData.set(START_Z, (float) start.z);
         this.entityData.set(END_X, (float) end.x);
         this.entityData.set(END_Z, (float) end.z);
-        this.entityData.set(SPEED, Mth.clamp(speedBlocksPerTick, 0.5F, 3.5F));
+        // Только безопасный минимум > 0, без искусственного потолка скорости!
+        this.entityData.set(SPEED, Math.max(0.1F, speedBlocksPerTick));
         this.entityData.set(AUTO_PARACHUTE, autoParachute);
         this.entityData.set(GREEN_LIGHT, false);
         this.entityData.set(PITCH_DEG, 0.0F);
@@ -94,14 +95,11 @@ public class DropPlaneEntity extends Entity {
         for (ServerPlayer sp : participants) {
             this.pendingParticipants.add(sp.getUUID());
         }
-        this.takeoffOrigin = runwayOrigin;
-        this.takeoffYaw = runwayYaw;
 
         if (fullIntroSequence) {
-            // Начинаем на земле/взлётной площадке с открытой рампой и таймером погрузки
             this.entityData.set(PHASE, PHASE_BOARDING);
             this.entityData.set(PHASE_TICKS, 0);
-            this.entityData.set(BOARDING_MAX_TICKS, Math.max(60, boardingSeconds * 20));
+            this.entityData.set(BOARDING_MAX_TICKS, Math.max(20, boardingSeconds * 20));
             this.entityData.set(RAMP_OPEN, 1.0F);
 
             this.setPos(runwayOrigin.x, runwayOrigin.y, runwayOrigin.z);
@@ -111,7 +109,6 @@ public class DropPlaneEntity extends Entity {
             this.setYRot(runwayYaw);
             this.yRotO = runwayYaw;
         } else {
-            // Быстрый старт — сразу вылет C-130 из-за облаков
             positionForCloudApproach();
         }
     }
@@ -188,6 +185,16 @@ public class DropPlaneEntity extends Entity {
         return localToWorldAt(this.position(), this.getYRot(), localRight, localUp, localForward);
     }
 
+    public Vec3 localToWorldInterpolated(float partialTick, double localRight, double localUp, double localForward) {
+        Vec3 interpPos = new Vec3(
+                Mth.lerp(partialTick, this.xo, this.getX()),
+                Mth.lerp(partialTick, this.yo, this.getY()),
+                Mth.lerp(partialTick, this.zo, this.getZ())
+        );
+        float interpYaw = Mth.rotLerp(partialTick, this.yRotO, this.getYRot());
+        return localToWorldAt(interpPos, interpYaw, localRight, localUp, localForward);
+    }
+
     public static Vec3 localToWorldAt(Vec3 origin, float yawDeg, double localRight, double localUp, double localForward) {
         double yawRad = Math.toRadians(yawDeg);
         double fwdX = -Math.sin(yawRad);
@@ -201,6 +208,25 @@ public class DropPlaneEntity extends Entity {
         );
     }
 
+    // Предотвращает рывки и дёрганье от стандартных 3-тиковых сетевых пакетов позиции Minecraft!
+    @Override
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps, boolean teleport) {
+        double distSq = this.position().distanceToSqr(x, y, z);
+        if (distSq > 25.0) {
+            // Крупный телепорт при смене фазы (например, на облачный подход) — переносим чисто без растяжки
+            this.setPos(x, y, z);
+            this.xo = x;
+            this.yo = y;
+            this.zo = z;
+            this.setYRot(yRot);
+            this.yRotO = yRot;
+        } else if (distSq > 0.05) {
+            // Мягкая подстройка без сбивания xo/yo/zo
+            this.setPosRaw(Mth.lerp(0.25, this.getX(), x), Mth.lerp(0.25, this.getY(), y), Mth.lerp(0.25, this.getZ(), z));
+            this.setYRot(Mth.rotLerp(0.25F, this.getYRot(), yRot));
+        }
+    }
+
     @Override
     public void tick() {
         super.tick();
@@ -209,27 +235,32 @@ public class DropPlaneEntity extends Entity {
         this.zo = this.getZ();
         this.yRotO = this.getYRot();
 
+        // Плавная интерполяция угла рампы и тангажа каждый тик
+        this.prevRampOpen = this.smoothRampOpen;
+        this.smoothRampOpen = Mth.lerp(0.32F, this.smoothRampOpen, getRampOpen());
+        this.prevPitchDeg = this.smoothPitchDeg;
+        this.smoothPitchDeg = Mth.lerp(0.25F, this.smoothPitchDeg, getPitchDeg());
+
         int phase = getPhase();
 
-        // Движение самолёта зависит от фазы
         if (phase == PHASE_BOARDING) {
-            // Стоит на земле с опущенной рампой
+            // Стоит на земле
         } else if (phase == PHASE_TAKEOFF) {
             float t = Mth.clamp(getPhaseTicks() / (float) TAKEOFF_DURATION, 0.0F, 1.0F);
+            // Гладкая S-кривая ускорения и набора высоты
+            float ease = t * t * (3.0F - 2.0F * t);
             double yawRad = Math.toRadians(this.getYRot());
             Vec3 fwd = new Vec3(-Math.sin(yawRad), 0.0, Math.cos(yawRad));
-            double spd = 0.25 + t * t * 1.95;
-            double climb = t > 0.30F ? Math.pow((t - 0.30F) / 0.70F, 1.4) * 1.65 : 0.0;
+            double spd = 0.12 + ease * 1.95;
+            double climb = t > 0.25F ? Math.pow((t - 0.25F) / 0.75F, 1.55) * 1.65 : 0.0;
             this.setPos(this.getX() + fwd.x * spd, this.getY() + climb, this.getZ() + fwd.z * spd);
         } else if (phase == PHASE_MISSILE_CUTSCENE) {
-            // Держим самолёт высоко над зоной высадки во время катсцены ракеты
             Vec3 start = getStartPos();
             Vec3 dir = getFlightDirection();
             double approachDist = (APPROACH_DURATION + CARGO_INTRO_DURATION) * getFlightSpeed();
             Vec3 hold = start.subtract(dir.scale(approachDist));
             this.setPos(hold.x, start.y, hold.z);
         } else {
-            // Обычный крейсерский полёт вдоль маршрута высадки
             Vec3 dir = getFlightDirection();
             float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z));
             this.setYRot(yaw);
@@ -246,23 +277,11 @@ public class DropPlaneEntity extends Entity {
         int pTicks = getPhaseTicks() + 1;
         this.entityData.set(PHASE_TICKS, pTicks);
 
-        // Звуки двигателей (кроме фазы ракеты, где доминируют звуки ракеты и взрыва)
-        if (phase != PHASE_MISSILE_CUTSCENE) {
-            if (this.tickCount % 16 == 0) {
-                float vol = (phase == PHASE_BOARDING) ? 0.85F : 1.6F;
-                float pitch = (phase == PHASE_BOARDING) ? 0.36F : 0.48F;
-                sl.playSound(null, this.getX(), this.getY(), this.getZ(),
-                        ModSounds.ENGINE_ROAR.get(), SoundSource.AMBIENT, vol, pitch);
-            }
-            if (this.tickCount % 11 == 0 && phase != PHASE_BOARDING) {
-                sl.playSound(null, this.getX(), this.getY(), this.getZ(),
-                        ModSounds.PROP_PULSE.get(), SoundSource.AMBIENT, 1.15F, 0.56F);
-            }
-            if (this.tickCount % 2 == 0) {
-                for (double rx : new double[]{-12.0, -6.6, 6.6, 12.0}) {
-                    Vec3 eng = localToWorld(rx, 2.55, -0.8);
-                    sl.sendParticles(ParticleTypes.CLOUD, eng.x, eng.y, eng.z, 1, 0.15, 0.12, 0.15, 0.01);
-                }
+        // Инверсионный след от 4 двигателей
+        if (phase != PHASE_MISSILE_CUTSCENE && this.tickCount % 2 == 0) {
+            for (double rx : new double[]{-12.0, -6.6, 6.6, 12.0}) {
+                Vec3 eng = localToWorld(rx, 2.55, -0.8);
+                sl.sendParticles(ParticleTypes.CLOUD, eng.x, eng.y, eng.z, 1, 0.15, 0.12, 0.15, 0.01);
             }
         }
 
@@ -270,7 +289,6 @@ public class DropPlaneEntity extends Entity {
             int maxBoard = getBoardingMaxTicks();
             int left = maxBoard - pTicks;
 
-            // Игроки, подошедшие к опущенной задней рампе, автоматически поднимаются в грузовой отсек!
             Vec3 rampZone = localToWorld(0.0, 0.5, -7.2);
             for (UUID uid : pendingParticipants) {
                 ServerPlayer sp = sl.getServer().getPlayerList().getPlayer(uid);
@@ -284,17 +302,15 @@ public class DropPlaneEntity extends Entity {
                 }
             }
 
-            // Закрываем рампу в последние 25 тиков перед взлётом
-            if (left <= 25 && left > 0) {
-                if (left == 25) {
+            if (left <= 30 && left > 0) {
+                if (left == 30) {
                     sl.playSound(null, this.getX(), this.getY(), this.getZ(),
                             ModSounds.RAMP_OPEN.get(), SoundSource.PLAYERS, 1.2F, 0.65F);
                 }
-                this.entityData.set(RAMP_OPEN, Mth.clamp(left / 25.0F, 0.0F, 1.0F));
+                this.entityData.set(RAMP_OPEN, Mth.clamp(left / 30.0F, 0.0F, 1.0F));
             }
 
             if (pTicks >= maxBoard) {
-                // Автоматическая посадка всех оставшихся участников перед взлётом
                 for (UUID uid : pendingParticipants) {
                     ServerPlayer sp = sl.getServer().getPlayerList().getPlayer(uid);
                     if (sp != null && sp.level() == sl && sp.getVehicle() != this) {
@@ -304,22 +320,19 @@ public class DropPlaneEntity extends Entity {
                 this.entityData.set(RAMP_OPEN, 0.0F);
                 this.entityData.set(PHASE, PHASE_TAKEOFF);
                 this.entityData.set(PHASE_TICKS, 0);
-                sl.playSound(null, this.getX(), this.getY(), this.getZ(),
-                        ModSounds.GREEN_HORN.get(), SoundSource.PLAYERS, 1.2F, 0.8F);
             }
         } else if (phase == PHASE_TAKEOFF) {
             float t = Mth.clamp(pTicks / (float) TAKEOFF_DURATION, 0.0F, 1.0F);
-            float pitch = t > 0.28F ? -Mth.clamp((t - 0.28F) / 0.45F, 0.0F, 1.0F) * 18.0F : 0.0F;
-            this.entityData.set(PITCH_DEG, pitch);
+            float climbT = Mth.clamp((t - 0.24F) / 0.45F, 0.0F, 1.0F);
+            float smoothClimb = climbT * climbT * (3.0F - 2.0F * climbT);
+            this.entityData.set(PITCH_DEG, -smoothClimb * 19.0F);
 
-            // Пыль и дым от двигателей при разгоне
-            if (pTicks < 45) {
+            if (pTicks < 48) {
                 Vec3 back = localToWorld(0.0, 0.4, -8.5);
                 sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, back.x, back.y, back.z, 3, 2.2, 0.4, 2.2, 0.02);
             }
 
             if (pTicks >= TAKEOFF_DURATION) {
-                // Переход к фазе пуска, падения и взрыва газовой ракеты!
                 spawnGasMissileCutscene(sl);
                 this.entityData.set(PHASE, PHASE_MISSILE_CUTSCENE);
                 this.entityData.set(PHASE_TICKS, 0);
@@ -331,7 +344,7 @@ public class DropPlaneEntity extends Entity {
                 positionForCloudApproach();
             }
         } else if (phase == PHASE_APPROACH) {
-            if (pTicks < 68) {
+            if (pTicks < 70) {
                 for (int i = 0; i < 6; i++) {
                     double rx = (this.random.nextDouble() - 0.5) * 34.0;
                     double ry = (this.random.nextDouble() - 0.5) * 9.0 + 1.5;
@@ -350,10 +363,11 @@ public class DropPlaneEntity extends Entity {
                 sl.playSound(null, this.getX(), this.getY(), this.getZ(),
                         ModSounds.RAMP_OPEN.get(), SoundSource.PLAYERS, 1.2F, 0.55F);
             }
-            if (pTicks >= 15 && pTicks <= 70) {
-                this.entityData.set(RAMP_OPEN, Mth.clamp((pTicks - 15) / 55.0F, 0.0F, 1.0F));
+            if (pTicks >= 15 && pTicks <= 75) {
+                float u = Mth.clamp((pTicks - 15) / 60.0F, 0.0F, 1.0F);
+                this.entityData.set(RAMP_OPEN, u * u * (3.0F - 2.0F * u));
             }
-            if (pTicks == 28 || pTicks == 48 || pTicks == 68) {
+            if (pTicks == 28 || pTicks == 50 || pTicks == 72) {
                 sl.playSound(null, this.getX(), this.getY(), this.getZ(),
                         ModSounds.RED_BEEP.get(), SoundSource.PLAYERS, 0.9F, 0.72F);
             }
@@ -364,7 +378,7 @@ public class DropPlaneEntity extends Entity {
                 this.entityData.set(GREEN_LIGHT, true);
 
                 sl.playSound(null, this.getX(), this.getY(), this.getZ(),
-                        ModSounds.GREEN_HORN.get(), SoundSource.PLAYERS, 1.5F, 1.15F);
+                        ModSounds.GREEN_HORN.get(), SoundSource.PLAYERS, 1.35F, 1.0F);
 
                 for (Entity pass : this.getPassengers()) {
                     if (pass instanceof ServerPlayer sp) {
@@ -382,9 +396,7 @@ public class DropPlaneEntity extends Entity {
             if (traveled >= totalDist || this.getPassengers().isEmpty()) {
                 List<Entity> remaining = new ArrayList<>(this.getPassengers());
                 for (Entity e : remaining) {
-                    if (e instanceof ServerPlayer sp) {
-                        DropManager.ejectPlayerFromPlane(sp, this);
-                    }
+                    if (e instanceof ServerPlayer sp) DropManager.ejectPlayerFromPlane(sp, this);
                 }
                 this.entityData.set(PHASE, PHASE_FLY_OFF);
                 this.entityData.set(PHASE_TICKS, 0);
@@ -392,7 +404,7 @@ public class DropPlaneEntity extends Entity {
             }
         } else if (phase == PHASE_FLY_OFF) {
             flyOffTicks++;
-            this.entityData.set(RAMP_OPEN, Math.max(0.0F, getRampOpen() - 0.03F));
+            this.entityData.set(RAMP_OPEN, Math.max(0.0F, getRampOpen() - 0.025F));
             if (flyOffTicks > 120) {
                 DropManager.clearPlaneIfMatches(this);
                 this.discard();
@@ -429,19 +441,11 @@ public class DropPlaneEntity extends Entity {
     }
 
     @Override
-    protected boolean canAddPassenger(Entity passenger) {
-        return this.getPassengers().size() < 24;
-    }
-
+    protected boolean canAddPassenger(Entity passenger) { return this.getPassengers().size() < 24; }
     @Override
-    public boolean shouldRiderSit() {
-        return false;
-    }
-
+    public boolean shouldRiderSit() { return false; }
     @Override
-    public boolean dismountsUnderwater() {
-        return false;
-    }
+    public boolean dismountsUnderwater() { return false; }
 
     @Override
     protected void positionRider(Entity passenger, Entity.MoveFunction callback) {
@@ -473,18 +477,11 @@ public class DropPlaneEntity extends Entity {
     }
 
     @Override
-    public boolean shouldRenderAtSqrDistance(double distanceSq) {
-        return distanceSq < 700.0 * 700.0;
-    }
-
+    public boolean shouldRenderAtSqrDistance(double distanceSq) { return distanceSq < 700.0 * 700.0; }
     @Override
     protected void readAdditionalSaveData(CompoundTag tag) {}
-
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {}
-
     @Override
-    public Packet<ClientGamePacketListener> getAddEntityPacket() {
-        return NetworkHooks.getEntitySpawningPacket(this);
-    }
+    public Packet<ClientGamePacketListener> getAddEntityPacket() { return NetworkHooks.getEntitySpawningPacket(this); }
 }

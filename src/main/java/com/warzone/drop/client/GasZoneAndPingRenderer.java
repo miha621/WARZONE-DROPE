@@ -1,6 +1,7 @@
 package com.warzone.drop.client;
 
 import com.warzone.drop.WarzoneDropMod;
+import com.warzone.drop.entity.GasMissileEntity;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -9,22 +10,58 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 
 /**
- * Рендерит в 3D мире:
- * 1. Высокую полупрозрачную стену ядовито-зелёного газа по периметру безопасной зоны (Warzone)
- *    + тонкое жёлтое кольцо следующего безопасного круга на земле.
- * 2. Светящиеся 3D тактические метки (Ping) с вертикальным лучом-маяком для отряда.
+ * Объёмная дымчатая 3D-зона зелёного газа (как клубящийся токсичный дым в Warzone)
+ * с идеально плавным сужением каждый кадр + 3D тактические метки (Ping).
  */
 @Mod.EventBusSubscriber(modid = WarzoneDropMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public class GasZoneAndPingRenderer {
+
+    // Спавним густые клубы зелёного и тёмного дыма вдоль ближайшей к игроку дуги газовой стены!
+    @SubscribeEvent
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || !ClientDropState.zoneActive) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) return;
+
+        float r = ClientDropState.zoneCurrentRadius;
+        if (r < 1.0F) return;
+
+        double dx = mc.player.getX() - ClientDropState.zoneCenterX;
+        double dz = mc.player.getZ() - ClientDropState.zoneCenterZ;
+        double playerAngle = Math.atan2(dz, dx);
+        double distFromEdge = Math.abs(Math.hypot(dx, dz) - r);
+
+        if (distFromEdge < 85.0) {
+            double arcSpread = Math.min(Math.PI, 45.0 / Math.max(12.0, r));
+            for (int i = 0; i < 6; i++) {
+                double a = playerAngle + (mc.level.random.nextDouble() - 0.5) * 2.0 * arcSpread;
+                double radialJitter = mc.level.random.nextDouble() * 5.5;
+                double px = ClientDropState.zoneCenterX + Math.cos(a) * (r + radialJitter);
+                double pz = ClientDropState.zoneCenterZ + Math.sin(a) * (r + radialJitter);
+                double py = mc.player.getY() - 3.0 + mc.level.random.nextDouble() * 18.0;
+
+                if (i % 2 == 0) {
+                    mc.level.addParticle(GasMissileEntity.TOXIC_GREEN, px, py, pz, 0.0, 0.04, 0.0);
+                } else {
+                    mc.level.addParticle(GasMissileEntity.TOXIC_YELLOW, px, py, pz, 0.0, 0.03, 0.0);
+                }
+                if (i == 0) {
+                    mc.level.addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE, px, py, pz, 0.0, 0.035, 0.0);
+                }
+            }
+        }
+    }
 
     @SubscribeEvent
     public static void onRenderWorld(RenderLevelStageEvent event) {
@@ -36,7 +73,8 @@ public class GasZoneAndPingRenderer {
 
         Vec3 camPos = event.getCamera().getPosition();
         PoseStack poseStack = event.getPoseStack();
-        float time = mc.player.tickCount + event.getPartialTick();
+        float pt = event.getPartialTick();
+        float time = mc.player.tickCount + pt;
 
         poseStack.pushPose();
         poseStack.translate(-camPos.x, -camPos.y, -camPos.z);
@@ -54,72 +92,101 @@ public class GasZoneAndPingRenderer {
 
         buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
 
-        // 1. СТЕНА ЗЕЛЁНОГО ГАЗА ЗОНЫ (цилиндр высотой 320 блоков с пульсацией и плотной нижней дымкой)
-        if (ClientDropState.zoneActive && ClientDropState.zoneCurrentRadius > 0.5F) {
-            double cx = ClientDropState.zoneCenterX;
-            double cz = ClientDropState.zoneCenterZ;
-            float r = ClientDropState.zoneCurrentRadius;
-            float yBot = (float) Math.max(mc.level.getMinBuildHeight(), mc.player.getY() - 90.0);
-            float yMid = (float) (mc.player.getY() + 35.0);
-            float yTop = (float) Math.min(mc.level.getMaxBuildHeight() + 80, mc.player.getY() + 190.0);
+        // 1. ОБЪЁМНАЯ МНОГОСЛОЙНАЯ ДЫМЧАТАЯ СТЕНА ГАЗА (3 волнистых полупрозрачных слоя!)
+        if (ClientDropState.zoneActive) {
+            float r = ClientDropState.getInterpolatedZoneRadius(pt);
+            if (r > 0.3F) {
+                double cx = ClientDropState.zoneCenterX;
+                double cz = ClientDropState.zoneCenterZ;
+                float yBot = (float) Math.max(mc.level.getMinBuildHeight(), mc.player.getY() - 80.0);
+                float yLow = (float) (mc.player.getY() + 10.0);
+                float yMid = (float) (mc.player.getY() + 48.0);
+                float yTop = (float) Math.min(mc.level.getMaxBuildHeight() + 90, mc.player.getY() + 185.0);
 
-            int segs = 72;
-            for (int i = 0; i < segs; i++) {
-                double a1 = 2.0 * Math.PI * i / segs;
-                double a2 = 2.0 * Math.PI * (i + 1) / segs;
+                // Слой 1 (внутренний светящийся контур дыма), Слой 2 (основная густая завеса), Слой 3 (внешний тёмный шлейф)
+                float[] layerOffsets = {0.0F, 2.6F, 6.2F};
+                float[] layerSpeeds  = {0.045F, -0.032F, 0.022F};
+                float[] layerAlpha   = {0.34F, 0.28F, 0.22F};
+                float[][] layerColor = {
+                        {0.26F, 0.96F, 0.30F},
+                        {0.16F, 0.78F, 0.22F},
+                        {0.09F, 0.52F, 0.16F}
+                };
 
-                float x1 = (float) (cx + Math.cos(a1) * r);
-                float z1 = (float) (cz + Math.sin(a1) * r);
-                float x2 = (float) (cx + Math.cos(a2) * r);
-                float z2 = (float) (cz + Math.sin(a2) * r);
+                int segs = 84;
+                for (int layer = 0; layer < 3; layer++) {
+                    float baseR = r + layerOffsets[layer];
+                    float spd = layerSpeeds[layer];
+                    float aBase = layerAlpha[layer];
+                    float cr = layerColor[layer][0], cg = layerColor[layer][1], cb = layerColor[layer][2];
 
-                float wave = 0.06F * Mth.sin(time * 0.08F + i * 0.45F);
-                float aBot = 0.44F + wave;
-                float aMid = 0.30F + wave * 0.6F;
+                    for (int i = 0; i < segs; i++) {
+                        double a1 = 2.0 * Math.PI * i / segs;
+                        double a2 = 2.0 * Math.PI * (i + 1) / segs;
 
-                // Нижняя плотная ядовито-зелёная стена газа
-                buf.vertex(m, x1, yBot, z1).color(0.14F, 0.86F, 0.22F, aBot).endVertex();
-                buf.vertex(m, x2, yBot, z2).color(0.14F, 0.86F, 0.22F, aBot).endVertex();
-                buf.vertex(m, x2, yMid, z2).color(0.28F, 0.94F, 0.28F, aMid).endVertex();
-                buf.vertex(m, x1, yMid, z1).color(0.28F, 0.94F, 0.28F, aMid).endVertex();
+                        // Органическое «дыхание» и клубление дыма в 3D пространстве
+                        float billow1 = Mth.sin(time * spd * 1.4F + i * 0.55F + layer * 2.1F) * (0.95F + layer * 0.55F);
+                        float billow2 = Mth.sin(time * spd * 1.4F + (i + 1) * 0.55F + layer * 2.1F) * (0.95F + layer * 0.55F);
+                        float swirl1 = Mth.cos(time * spd * 0.9F - i * 0.35F + layer) * 1.25F;
+                        float swirl2 = Mth.cos(time * spd * 0.9F - (i + 1) * 0.35F + layer) * 1.25F;
 
-                // Верхний растворяющийся шлейф газа к облакам
-                buf.vertex(m, x1, yMid, z1).color(0.28F, 0.94F, 0.28F, aMid).endVertex();
-                buf.vertex(m, x2, yMid, z2).color(0.28F, 0.94F, 0.28F, aMid).endVertex();
-                buf.vertex(m, x2, yTop, z2).color(0.45F, 0.96F, 0.32F, 0.04F).endVertex();
-                buf.vertex(m, x1, yTop, z1).color(0.45F, 0.96F, 0.32F, 0.04F).endVertex();
-            }
+                        float r1Bot = baseR + billow1;
+                        float r2Bot = baseR + billow2;
+                        float r1Mid = baseR + billow1 * 0.7F + swirl1;
+                        float r2Mid = baseR + billow2 * 0.7F + swirl2;
 
-            // Тонкое белое кольцо следующего безопасного круга (если он меньше текущего)
-            float tr = ClientDropState.zoneTargetRadius;
-            if (tr > 1.0F && tr < r - 1.5F) {
-                float ringY = (float) (mc.player.getY() + 0.5);
-                for (int i = 0; i < segs; i++) {
-                    double a1 = 2.0 * Math.PI * i / segs;
-                    double a2 = 2.0 * Math.PI * (i + 1) / segs;
-                    float x1 = (float) (cx + Math.cos(a1) * tr);
-                    float z1 = (float) (cz + Math.sin(a1) * tr);
-                    float x2 = (float) (cx + Math.cos(a2) * tr);
-                    float z2 = (float) (cz + Math.sin(a2) * tr);
+                        float x1b = (float) (cx + Math.cos(a1) * r1Bot), z1b = (float) (cz + Math.sin(a1) * r1Bot);
+                        float x2b = (float) (cx + Math.cos(a2) * r2Bot), z2b = (float) (cz + Math.sin(a2) * r2Bot);
+                        float x1m = (float) (cx + Math.cos(a1) * r1Mid), z1m = (float) (cz + Math.sin(a1) * r1Mid);
+                        float x2m = (float) (cx + Math.cos(a2) * r2Mid), z2m = (float) (cz + Math.sin(a2) * r2Mid);
 
-                    buf.vertex(m, x1, ringY, z1).color(1.0F, 1.0F, 1.0F, 0.55F).endVertex();
-                    buf.vertex(m, x2, ringY, z2).color(1.0F, 1.0F, 1.0F, 0.55F).endVertex();
-                    buf.vertex(m, x2, ringY + 2.2F, z2).color(1.0F, 1.0F, 1.0F, 0.05F).endVertex();
-                    buf.vertex(m, x1, ringY + 2.2F, z1).color(1.0F, 1.0F, 1.0F, 0.05F).endVertex();
+                        // Неравномерная «облачная» прозрачность сегментов дыма
+                        float puff1 = 0.72F + 0.28F * Mth.sin(time * 0.06F + i * 0.8F + layer * 1.7F);
+                        float puff2 = 0.72F + 0.28F * Mth.sin(time * 0.06F + (i + 1) * 0.8F + layer * 1.7F);
+
+                        // Нижний плотный клубящийся ярус дыма
+                        buf.vertex(m, x1b, yBot, z1b).color(cr * 0.8F, cg * 0.85F, cb * 0.8F, aBase * 1.25F * puff1).endVertex();
+                        buf.vertex(m, x2b, yBot, z2b).color(cr * 0.8F, cg * 0.85F, cb * 0.8F, aBase * 1.25F * puff2).endVertex();
+                        buf.vertex(m, x2m, yLow, z2m).color(cr, cg, cb, aBase * 1.05F * puff2).endVertex();
+                        buf.vertex(m, x1m, yLow, z1m).color(cr, cg, cb, aBase * 1.05F * puff1).endVertex();
+
+                        // Средний перетекающий ярус
+                        buf.vertex(m, x1m, yLow, z1m).color(cr, cg, cb, aBase * 1.05F * puff1).endVertex();
+                        buf.vertex(m, x2m, yLow, z2m).color(cr, cg, cb, aBase * 1.05F * puff2).endVertex();
+                        buf.vertex(m, x2b, yMid, z2b).color(cr * 1.1F, cg, cb * 1.05F, aBase * 0.72F * puff2).endVertex();
+                        buf.vertex(m, x1b, yMid, z1b).color(cr * 1.1F, cg, cb * 1.05F, aBase * 0.72F * puff1).endVertex();
+
+                        // Верхний рассеивающийся дымовой шлейф к небу
+                        buf.vertex(m, x1b, yMid, z1b).color(cr * 1.1F, cg, cb * 1.05F, aBase * 0.72F * puff1).endVertex();
+                        buf.vertex(m, x2b, yMid, z2b).color(cr * 1.1F, cg, cb * 1.05F, aBase * 0.72F * puff2).endVertex();
+                        buf.vertex(m, x2m, yTop, z2m).color(cr * 1.2F, cg, cb * 1.1F, 0.02F).endVertex();
+                        buf.vertex(m, x1m, yTop, z1m).color(cr * 1.2F, cg, cb * 1.1F, 0.02F).endVertex();
+                    }
+                }
+
+                // Тонкое белое кольцо следующего безопасного круга
+                float tr = ClientDropState.zoneTargetRadius;
+                if (tr > 1.0F && tr < r - 1.5F) {
+                    float ringY = (float) (mc.player.getY() + 0.45);
+                    for (int i = 0; i < segs; i++) {
+                        double a1 = 2.0 * Math.PI * i / segs;
+                        double a2 = 2.0 * Math.PI * (i + 1) / segs;
+                        float x1 = (float) (cx + Math.cos(a1) * tr), z1 = (float) (cz + Math.sin(a1) * tr);
+                        float x2 = (float) (cx + Math.cos(a2) * tr), z2 = (float) (cz + Math.sin(a2) * tr);
+                        buf.vertex(m, x1, ringY, z1).color(1.0F, 1.0F, 1.0F, 0.52F).endVertex();
+                        buf.vertex(m, x2, ringY, z2).color(1.0F, 1.0F, 1.0F, 0.52F).endVertex();
+                        buf.vertex(m, x2, ringY + 2.0F, z2).color(1.0F, 1.0F, 1.0F, 0.04F).endVertex();
+                        buf.vertex(m, x1, ringY + 2.0F, z1).color(1.0F, 1.0F, 1.0F, 0.04F).endVertex();
+                    }
                 }
             }
         }
 
-        // 2. ТАКТИЧЕСКИЕ 3D-МЕТКИ (PING) — вертикальный золотисто-бирюзовый луч-маяк
+        // 2. ТАКТИЧЕСКИЕ 3D-МЕТКИ (PING)
         for (ClientDropState.TacticalPing ping : ClientDropState.ACTIVE_PINGS) {
-            float px = (float) ping.x;
-            float py = (float) ping.y;
-            float pz = (float) ping.z;
+            float px = (float) ping.x, py = (float) ping.y, pz = (float) ping.z;
             float fade = Math.min(1.0F, ping.ticksLeft / 40.0F);
-            float w = 0.22F;
-            float h = 110.0F;
-
-            // Крест из двух вертикальных светящихся лучей
+            float w = 0.22F, h = 110.0F;
             buf.vertex(m, px - w, py, pz).color(0.20F, 0.92F, 1.0F, 0.72F * fade).endVertex();
             buf.vertex(m, px + w, py, pz).color(0.20F, 0.92F, 1.0F, 0.72F * fade).endVertex();
             buf.vertex(m, px + w * 0.5F, py + h, pz).color(0.95F, 0.85F, 0.25F, 0.04F).endVertex();
