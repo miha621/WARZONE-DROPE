@@ -24,14 +24,29 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
 
 /**
- * 3D Станция покупок (Warzone): полевой металлический стол с открытым военным ноутбуком
- * и стоящим рядом военным ящиком снабжения.
+ * 3D Станция покупок (высота 1.5 блока): полевой стол с военным ноутбуком и военным ящиком рядом.
  */
 public class BuyStationBlock extends HorizontalDirectionalBlock {
-    private static final VoxelShape SHAPE = Shapes.or(
-            Block.box(0.4, 0.0, 1.1, 16.0, 9.1, 14.6),
-            Block.box(1.4, 9.1, 3.0, 9.5, 14.8, 12.5)
-    );
+    private static final VoxelShape SHAPE_NORTH = makeRotatedShape(0);
+    private static final VoxelShape SHAPE_EAST  = makeRotatedShape(1);
+    private static final VoxelShape SHAPE_SOUTH = makeRotatedShape(2);
+    private static final VoxelShape SHAPE_WEST  = makeRotatedShape(3);
+
+    private static VoxelShape makeRotatedShape(int rot90) {
+        return Shapes.or(
+                rotBox(0.4, 0.0, 1.1, 16.0, 13.8, 14.6, rot90),
+                rotBox(1.4, 13.8, 3.0, 9.5, 24.0, 13.5, rot90)
+        );
+    }
+
+    private static VoxelShape rotBox(double x1, double y1, double z1, double x2, double y2, double z2, int rot90) {
+        return switch (rot90) {
+            case 1 -> Block.box(16.0 - z2, y1, x1, 16.0 - z1, y2, x2);
+            case 2 -> Block.box(16.0 - x2, y1, 16.0 - z2, 16.0 - x1, y2, 16.0 - z1);
+            case 3 -> Block.box(z1, y1, 16.0 - x2, z2, y2, 16.0 - x1);
+            default -> Block.box(x1, y1, z1, x2, y2, z2);
+        };
+    }
 
     public BuyStationBlock() {
         super(BlockBehaviour.Properties.of()
@@ -45,7 +60,12 @@ public class BuyStationBlock extends HorizontalDirectionalBlock {
 
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext ctx) {
-        return SHAPE;
+        return switch (state.getValue(FACING)) {
+            case EAST -> SHAPE_EAST;
+            case SOUTH -> SHAPE_SOUTH;
+            case WEST -> SHAPE_WEST;
+            default -> SHAPE_NORTH;
+        };
     }
 
     @Override
