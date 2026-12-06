@@ -6,6 +6,7 @@ import com.warzone.drop.item.ModItems;
 import com.warzone.drop.network.ModMessages;
 import com.warzone.drop.network.SyncDownedStateS2CPacket;
 import com.warzone.drop.network.SyncPlayerWarzoneHudS2CPacket;
+import com.warzone.drop.network.SyncReviveProgressS2CPacket;
 import com.warzone.drop.network.SyncUavContactsS2CPacket;
 import com.warzone.drop.sound.ModSounds;
 import net.minecraft.core.particles.ParticleTypes;
@@ -39,31 +40,35 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Боевые механики Warzone (v2.1.0):
- * - Переработанная система НОКАУТА (Downed) и САМОРЕАНИМАЦИИ:
- *   Когда снесено всё здоровье, игрок падает (сидя-ползком, низкий хитбокс 0.78),
- *   может отползти за укрытие и удерживать кнопку [R] (или ПКМ шприцом) 4 секунды,
- *   чтобы применить Шприц самореанимации и встать с 12 HP!
- * - Бронепластины (3 синих слота = 150 очков), БПЛА-радар, Станция покупок.
+ * Боевые механики Warzone (v2.3.0):
+ * - Улучшенный НОКАУТ: ещё более низкий хитбокс (0.62 блока, глаза 0.42) — сложнее добить за укрытием!
+ * - Поднятие союзников: живой тиммейт подходит к нокнутому союзнику и удерживает [F] 4 сек!
+ * - Самореанимация: нокнутый игрок удерживает [R] (или ПКМ шприцом) 4 сек -> укол 3D-шприца в ногу!
+ * - При окончательной смерти игрока вызывает TeamManager.onPlayerEliminated() для проверки победы!
  */
 @Mod.EventBusSubscriber(modid = WarzoneDropMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class WarzonePlayerData {
     public static final int MAX_ARMOR_POINTS = 150;
-    public static final int MAX_BLEEDOUT_TICKS = 900;     // 45 секунд кровотечения
-    public static final int SELF_REVIVE_NEEDED_TICKS = 80; // 4.0 секунды удержания кнопки [R]
+    public static final int MAX_BLEEDOUT_TICKS = 900;
+    public static final int SELF_REVIVE_NEEDED_TICKS = 80; // 4.0 сек
+    public static final int ALLY_REVIVE_NEEDED_TICKS = 80; // 4.0 сек
 
     private static final String ARMOR_KEY = "wz_armor_points";
     public static final String DOWNED_KEY = "wz_is_downed";
 
     private static class DownedState {
         int bleedoutTicks = MAX_BLEEDOUT_TICKS;
-        int graceTicks = 30; // 1.5 сек защиты сразу после падения
-        boolean reviving = false;
-        int reviveTicks = 0;
+        int graceTicks = 30;
+        boolean selfReviving = false;
+        int selfReviveTicks = 0;
+        UUID allyReviverId = null;
+        int allyReviveTicks = 0;
     }
 
     private static final Map<UUID, Integer> UAV_TICKS = new HashMap<>();
     private static final Map<UUID, DownedState> DOWNED_PLAYERS = new HashMap<>();
+    // reviver UUID -> target downed UUID
+    private static final Map<UUID, UUID> ACTIVE_ALLY_REVIVES = new HashMap<>();
 
     public static boolean isDowned(Player player) {
         return player.getPersistentData().getBoolean(DOWNED_KEY);
@@ -112,14 +117,14 @@ public class WarzonePlayerData {
         player.refreshDimensions();
 
         ModMessages.sendToTrackingAndSelf(new SyncDownedStateS2CPacket(
-                player.getId(), true, st.bleedoutTicks, 0, false), player);
+                player.getId(), true, st.bleedoutTicks, 0, false, false), player);
         player.serverLevel().playSound(null, player.getX(), player.getY(), player.getZ(),
                 ModSounds.RED_BEEP.get(), SoundSource.PLAYERS, 1.0F, 0.55F);
 
         if (hasSelfReviveSyringe(player)) {
-            player.displayClientMessage(Component.literal("§c[НОКАУТ!] §fОтползите в укрытие и удерживайте §a[R]§f для самореанимации!"), true);
+            player.displayClientMessage(Component.literal("§c[НОКАУТ!] §fОтползите и удерживайте §a[R]§f (или ждите союзника [F])!"), true);
         } else {
-            player.displayClientMessage(Component.literal("§c[НОКАУТ!] §7У вас нет шприца самореанимации — кровотечение 45с!"), true);
+            player.displayClientMessage(Component.literal("§c[НОКАУТ!] §fОтползите к союзнику — он может поднять вас на §a[F]§f!"), true);
         }
     }
 
@@ -127,20 +132,81 @@ public class WarzonePlayerData {
         DownedState st = DOWNED_PLAYERS.get(player.getUUID());
         if (st == null) return;
         if (active && !hasSelfReviveSyringe(player)) {
-            st.reviving = false;
-            st.reviveTicks = 0;
-            player.displayClientMessage(Component.literal("§c[НЕТ ШПРИЦА] §fВ инвентаре нет Набора самореанимации!"), true);
+            st.selfReviving = false;
+            st.selfReviveTicks = 0;
+            player.displayClientMessage(Component.literal("§c[НЕТ ШПРИЦА] §fВ инвентаре нет Шприца самореанимации!"), true);
             return;
         }
-        st.reviving = active;
-        if (!active) st.reviveTicks = 0;
-        ModMessages.sendToTrackingAndSelf(new SyncDownedStateS2CPacket(
-                player.getId(), true, st.bleedoutTicks, st.reviveTicks, st.reviving), player);
+        st.selfReviving = active;
+        if (!active) st.selfReviveTicks = 0;
+        syncDowned(player, st);
     }
 
-    private static void completeSelfRevive(ServerPlayer player) {
-        if (!consumeItem(player, ModItems.SELF_REVIVE.get(), 1)) return;
-        DOWNED_PLAYERS.remove(player.getUUID());
+    /**
+     * Поднятие нокнутого союзника живым тиммейтом (удержание [F] рядом в радиусе 3.5 блока).
+     */
+    public static void setAllyReviving(ServerPlayer reviver, boolean active) {
+        UUID revId = reviver.getUUID();
+        if (!active || isDowned(reviver) || !reviver.isAlive()) {
+            cancelAllyRevive(reviver);
+            return;
+        }
+
+        // Ищем ближайшего нокнутого союзника в радиусе 3.6 блока
+        ServerPlayer nearest = null;
+        double bestDistSq = 3.6 * 3.6;
+        for (ServerPlayer candidate : reviver.serverLevel().players()) {
+            if (!isDowned(candidate) || !candidate.isAlive()) continue;
+            if (!TeamManager.canReviveEachOther(reviver, candidate)) continue;
+            double dSq = candidate.distanceToSqr(reviver);
+            if (dSq <= bestDistSq) {
+                bestDistSq = dSq;
+                nearest = candidate;
+            }
+        }
+
+        if (nearest == null) {
+            cancelAllyRevive(reviver);
+            return;
+        }
+
+        DownedState st = DOWNED_PLAYERS.get(nearest.getUUID());
+        if (st == null) return;
+
+        ACTIVE_ALLY_REVIVES.put(revId, nearest.getUUID());
+        st.allyReviverId = revId;
+        ModMessages.sendToPlayer(new SyncReviveProgressS2CPacket(
+                true, nearest.getDisplayName().getString(), st.allyReviveTicks), reviver);
+        syncDowned(nearest, st);
+    }
+
+    private static void cancelAllyRevive(ServerPlayer reviver) {
+        UUID targetId = ACTIVE_ALLY_REVIVES.remove(reviver.getUUID());
+        if (targetId != null) {
+            DownedState st = DOWNED_PLAYERS.get(targetId);
+            if (st != null && reviver.getUUID().equals(st.allyReviverId)) {
+                st.allyReviverId = null;
+                st.allyReviveTicks = 0;
+                ServerPlayer target = reviver.serverLevel().getServer().getPlayerList().getPlayer(targetId);
+                if (target != null) syncDowned(target, st);
+            }
+        }
+        ModMessages.sendToPlayer(new SyncReviveProgressS2CPacket(false, "", 0), reviver);
+    }
+
+    private static void finishRevive(ServerPlayer player, boolean usedSyringe, String reviverName) {
+        if (usedSyringe && !consumeItem(player, ModItems.SELF_REVIVE.get(), 1)) return;
+
+        DownedState oldSt = DOWNED_PLAYERS.remove(player.getUUID());
+        if (oldSt != null && oldSt.allyReviverId != null) {
+            ACTIVE_ALLY_REVIVES.remove(oldSt.allyReviverId);
+            ServerPlayer rev = player.serverLevel().getServer().getPlayerList().getPlayer(oldSt.allyReviverId);
+            if (rev != null) {
+                ModMessages.sendToPlayer(new SyncReviveProgressS2CPacket(false, "", 0), rev);
+                rev.displayClientMessage(Component.literal("§a[СОЮЗНИК ПОДНЯТ!] §fВы подняли " + player.getDisplayName().getString()), true);
+            }
+        }
+
         player.getPersistentData().putBoolean(DOWNED_KEY, false);
         player.setHealth(12.0F);
         player.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
@@ -149,21 +215,43 @@ public class WarzonePlayerData {
         player.refreshDimensions();
 
         ModMessages.sendToTrackingAndSelf(new SyncDownedStateS2CPacket(
-                player.getId(), false, 0, 0, false), player);
+                player.getId(), false, 0, 0, false, false), player);
 
         ServerLevel sl = player.serverLevel();
-        sl.sendParticles(ParticleTypes.TOTEM_OF_UNDYING, player.getX(), player.getY() + 1.0, player.getZ(), 28, 0.4, 0.6, 0.4, 0.18);
+        sl.sendParticles(ParticleTypes.TOTEM_OF_UNDYING, player.getX(), player.getY() + 1.0, player.getZ(), 26, 0.4, 0.6, 0.4, 0.16);
         sl.playSound(null, player.getX(), player.getY(), player.getZ(),
                 ModSounds.SELF_REVIVE_USE.get(), SoundSource.PLAYERS, 1.0F, 1.05F);
-        player.displayClientMessage(Component.literal("§a[САМОРЕАНИМАЦИЯ ЗАВЕРШЕНА] §fВы снова в строю!"), true);
+        if (usedSyringe) {
+            player.displayClientMessage(Component.literal("§a[САМОРЕАНИМАЦИЯ ЗАВЕРШЕНА] §fВы снова в строю!"), true);
+        } else {
+            player.displayClientMessage(Component.literal("§a[ВАС ПОДНЯЛИ!] §fСоюзник " + reviverName + " вернул вас в бой!"), true);
+        }
+    }
+
+    public static void forceReviveForVictory(ServerPlayer player) {
+        if (!isDowned(player)) return;
+        finishRevive(player, false, "Эвакуация");
     }
 
     private static void clearDowned(ServerPlayer player) {
-        DOWNED_PLAYERS.remove(player.getUUID());
+        DownedState st = DOWNED_PLAYERS.remove(player.getUUID());
+        if (st != null && st.allyReviverId != null) {
+            ACTIVE_ALLY_REVIVES.remove(st.allyReviverId);
+            ServerPlayer rev = player.serverLevel().getServer().getPlayerList().getPlayer(st.allyReviverId);
+            if (rev != null) ModMessages.sendToPlayer(new SyncReviveProgressS2CPacket(false, "", 0), rev);
+        }
         player.getPersistentData().putBoolean(DOWNED_KEY, false);
         player.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
         player.refreshDimensions();
-        ModMessages.sendToTrackingAndSelf(new SyncDownedStateS2CPacket(player.getId(), false, 0, 0, false), player);
+        ModMessages.sendToTrackingAndSelf(new SyncDownedStateS2CPacket(
+                player.getId(), false, 0, 0, false, false), player);
+    }
+
+    private static void syncDowned(ServerPlayer sp, DownedState st) {
+        boolean allyBusy = st.allyReviverId != null;
+        int prog = allyBusy ? st.allyReviveTicks : st.selfReviveTicks;
+        ModMessages.sendToTrackingAndSelf(new SyncDownedStateS2CPacket(
+                sp.getId(), true, st.bleedoutTicks, prog, st.selfReviving, allyBusy), sp);
     }
 
     public static void syncHud(ServerPlayer player) {
@@ -180,7 +268,7 @@ public class WarzonePlayerData {
             case 1 -> { cashCost = 3; emeraldCost = 2; reward = new ItemStack(ModItems.ARMOR_PLATE.get(), 3); title = "Бронепластины x3"; }
             case 2 -> { cashCost = 4; emeraldCost = 3; reward = GasMaskItem.createFreshMask(); title = "Тактический противогаз"; }
             case 3 -> { cashCost = 5; emeraldCost = 4; reward = new ItemStack(ModItems.UAV_TABLET.get(), 1); title = "БПЛА-разведчик"; }
-            case 4 -> { cashCost = 6; emeraldCost = 5; reward = new ItemStack(ModItems.SELF_REVIVE.get(), 1); title = "Шприц самореанимации"; }
+            case 4 -> { cashCost = 6; emeraldCost = 5; reward = new ItemStack(ModItems.SELF_REVIVE.get(), 1); title = "3D Шприц самореанимации"; }
             case 5 -> { cashCost = 8; emeraldCost = 6; reward = new ItemStack(ModItems.LOADOUT_MARKER.get(), 1); title = "Ящик снабжения"; }
             default -> { return; }
         }
@@ -226,7 +314,7 @@ public class WarzonePlayerData {
         if (event.phase != TickEvent.Phase.END) return;
         if (!(event.player instanceof ServerPlayer sp)) return;
 
-        // 1. Обработка состояния НОКАУТА и самореанимации
+        // 1. Обработка состояния НОКАУТА (самореанимация или поднятие союзником)
         DownedState st = DOWNED_PLAYERS.get(sp.getUUID());
         if (st != null) {
             if (sp.isDeadOrDying() || sp.isCreative() || sp.isSpectator()) {
@@ -235,31 +323,56 @@ public class WarzonePlayerData {
                 sp.setSprinting(false);
                 if (st.graceTicks > 0) st.graceTicks--;
 
-                // Медленное отползание (или полная остановка во время укола шприцом)
-                int slowAmp = st.reviving ? 6 : 3;
+                // Проверяем активного союзника-медика
+                ServerPlayer allyReviver = null;
+                if (st.allyReviverId != null) {
+                    allyReviver = sp.serverLevel().getServer().getPlayerList().getPlayer(st.allyReviverId);
+                    if (allyReviver == null || !allyReviver.isAlive() || isDowned(allyReviver)
+                            || allyReviver.level() != sp.level() || allyReviver.distanceToSqr(sp) > 4.2 * 4.2) {
+                        if (allyReviver != null) cancelAllyRevive(allyReviver);
+                        else { st.allyReviverId = null; st.allyReviveTicks = 0; }
+                        allyReviver = null;
+                    }
+                }
+
+                boolean busy = st.selfReviving || allyReviver != null;
+                int slowAmp = busy ? 6 : 3;
                 if (sp.tickCount % 10 == 0) {
                     sp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 25, slowAmp, false, false, false));
                 }
 
-                if (st.reviving) {
+                if (allyReviver != null) {
+                    st.allyReviveTicks++;
+                    if (st.allyReviveTicks % 20 == 0) {
+                        sp.serverLevel().playSound(null, sp.getX(), sp.getY(), sp.getZ(),
+                                ModSounds.PLATE_INSERT.get(), SoundSource.PLAYERS, 0.55F, 1.4F);
+                    }
+                    if (st.allyReviveTicks % 3 == 0) {
+                        ModMessages.sendToPlayer(new SyncReviveProgressS2CPacket(
+                                true, sp.getDisplayName().getString(), st.allyReviveTicks), allyReviver);
+                    }
+                    if (st.allyReviveTicks >= ALLY_REVIVE_NEEDED_TICKS) {
+                        finishRevive(sp, false, allyReviver.getDisplayName().getString());
+                        return;
+                    }
+                } else if (st.selfReviving) {
                     if (!hasSelfReviveSyringe(sp)) {
-                        st.reviving = false;
-                        st.reviveTicks = 0;
+                        st.selfReviving = false;
+                        st.selfReviveTicks = 0;
                     } else {
-                        st.reviveTicks++;
-                        if (st.reviveTicks % 20 == 0) {
+                        st.selfReviveTicks++;
+                        if (st.selfReviveTicks % 20 == 0) {
                             sp.serverLevel().playSound(null, sp.getX(), sp.getY(), sp.getZ(),
                                     ModSounds.PLATE_INSERT.get(), SoundSource.PLAYERS, 0.55F, 1.55F);
                         }
-                        if (st.reviveTicks >= SELF_REVIVE_NEEDED_TICKS) {
-                            completeSelfRevive(sp);
+                        if (st.selfReviveTicks >= SELF_REVIVE_NEEDED_TICKS) {
+                            finishRevive(sp, true, "");
                             return;
                         }
                     }
                 } else {
                     st.bleedoutTicks--;
                     if (st.bleedoutTicks <= 0) {
-                        // Время кровотечения вышло — настоящая смерть
                         GasZoneManager.tryAutoUnequipGasMask(sp, true);
                         clearDowned(sp);
                         sp.hurt(sp.damageSources().genericKill(), 1000.0F);
@@ -267,9 +380,8 @@ public class WarzonePlayerData {
                     }
                 }
 
-                if (sp.tickCount % 5 == 0) {
-                    ModMessages.sendToTrackingAndSelf(new SyncDownedStateS2CPacket(
-                            sp.getId(), true, st.bleedoutTicks, st.reviveTicks, st.reviving), sp);
+                if (sp.tickCount % 4 == 0) {
+                    syncDowned(sp, st);
                 }
             }
         }
@@ -299,6 +411,7 @@ public class WarzonePlayerData {
         List<Boolean> isPlayerList = new ArrayList<>();
         for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class, sp.getBoundingBox().inflate(110.0))) {
             if (e == sp || !e.isAlive() || e.isSpectator()) continue;
+            if (e instanceof Player other && TeamManager.areTeammates(sp, other)) continue;
             if (e instanceof Player || e instanceof Enemy) {
                 relX.add((float) (e.getX() - sp.getX()));
                 relZ.add((float) (e.getZ() - sp.getZ()));
@@ -312,31 +425,27 @@ public class WarzonePlayerData {
     @SubscribeEvent
     public static void onEntitySize(EntityEvent.Size event) {
         if (event.getEntity() instanceof Player p && isDowned(p)) {
-            // Сидяче-ползучее положение — низкий хитбокс (можно заползать за укрытия!)
-            event.setNewSize(EntityDimensions.scalable(0.6F, 0.78F));
-            event.setNewEyeHeight(0.54F);
+            // Ещё более низкий хитбокс в нокауте (сидит на попе с откинутым назад корпусом — 0.62 блока!)
+            event.setNewSize(EntityDimensions.scalable(0.6F, 0.62F));
+            event.setNewEyeHeight(0.42F);
         }
     }
 
     @SubscribeEvent
     public static void onAttackEntity(AttackEntityEvent event) {
-        if (isDowned(event.getEntity())) {
-            event.setCanceled(true);
-        }
+        if (isDowned(event.getEntity())) event.setCanceled(true);
     }
 
     @SubscribeEvent
     public static void onLivingHurt(LivingHurtEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
 
-        // Защита на 1.5 сек сразу после падения в нокаут, чтобы не добило тем же ударом
         DownedState st = DOWNED_PLAYERS.get(sp.getUUID());
         if (st != null) {
             if (st.graceTicks > 0 && !event.getSource().is(DamageTypes.FELL_OUT_OF_WORLD)) {
                 event.setCanceled(true);
                 return;
             }
-            // Если игрок в нокауте получает урон от газа/врага — он ускоряет кровотечение
             if (event.getSource().is(DamageTypes.MAGIC)) {
                 st.bleedoutTicks = Math.max(0, st.bleedoutTicks - Math.round(event.getAmount() * 25.0F));
                 event.setCanceled(true);
@@ -371,13 +480,13 @@ public class WarzonePlayerData {
         }
     }
 
-    // При сносе всего здоровья игрок падает в НОКАУТ (а не умирает сразу!)
     @SubscribeEvent
     public static void onLivingDeath(LivingDeathEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
         if (event.getSource().is(DamageTypes.FELL_OUT_OF_WORLD) || event.getSource().is(DamageTypes.GENERIC_KILL)) {
             GasZoneManager.tryAutoUnequipGasMask(sp, true);
             clearDowned(sp);
+            TeamManager.onPlayerEliminated(sp);
             return;
         }
 
@@ -385,9 +494,9 @@ public class WarzonePlayerData {
             event.setCanceled(true);
             enterDownedState(sp);
         } else {
-            // Добивание в нокауте -> настоящая смерть (безопасно возвращаем шлем!)
             GasZoneManager.tryAutoUnequipGasMask(sp, true);
             clearDowned(sp);
+            TeamManager.onPlayerEliminated(sp);
         }
     }
 
@@ -404,11 +513,13 @@ public class WarzonePlayerData {
         event.getEntity().getPersistentData().putInt(ARMOR_KEY, 0);
         event.getEntity().getPersistentData().putBoolean(DOWNED_KEY, false);
         DOWNED_PLAYERS.remove(event.getEntity().getUUID());
+        ACTIVE_ALLY_REVIVES.remove(event.getEntity().getUUID());
         UAV_TICKS.remove(event.getEntity().getUUID());
     }
 
     @SubscribeEvent
     public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer sp) cancelAllyRevive(sp);
         DOWNED_PLAYERS.remove(event.getEntity().getUUID());
         UAV_TICKS.remove(event.getEntity().getUUID());
     }
@@ -418,8 +529,10 @@ public class WarzonePlayerData {
         if (event.getTarget() instanceof ServerPlayer tracked && event.getEntity() instanceof ServerPlayer viewer) {
             DownedState st = DOWNED_PLAYERS.get(tracked.getUUID());
             if (st != null) {
+                boolean allyBusy = st.allyReviverId != null;
                 ModMessages.sendToPlayer(new SyncDownedStateS2CPacket(
-                        tracked.getId(), true, st.bleedoutTicks, st.reviveTicks, st.reviving), viewer);
+                        tracked.getId(), true, st.bleedoutTicks, allyBusy ? st.allyReviveTicks : st.selfReviveTicks,
+                        st.selfReviving, allyBusy), viewer);
             }
         }
     }

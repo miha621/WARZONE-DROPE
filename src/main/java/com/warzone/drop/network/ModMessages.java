@@ -17,7 +17,7 @@ public class ModMessages {
     public static void register() {
         SimpleChannel net = NetworkRegistry.ChannelBuilder
                 .named(new ResourceLocation(WarzoneDropMod.MOD_ID, "messages"))
-                .networkProtocolVersion(() -> "2.1")
+                .networkProtocolVersion(() -> "2.3")
                 .clientAcceptedVersions(s -> true)
                 .serverAcceptedVersions(s -> true)
                 .simpleChannel();
@@ -40,6 +40,10 @@ public class ModMessages {
                 .decoder(PlacePingC2SPacket::new).encoder(PlacePingC2SPacket::toBytes).consumerMainThread(PlacePingC2SPacket::handle).add();
         net.messageBuilder(SelfReviveC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
                 .decoder(SelfReviveC2SPacket::new).encoder(SelfReviveC2SPacket::toBytes).consumerMainThread(SelfReviveC2SPacket::handle).add();
+        net.messageBuilder(ReviveAllyC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
+                .decoder(ReviveAllyC2SPacket::new).encoder(ReviveAllyC2SPacket::toBytes).consumerMainThread(ReviveAllyC2SPacket::handle).add();
+        net.messageBuilder(TeamActionC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
+                .decoder(TeamActionC2SPacket::new).encoder(TeamActionC2SPacket::toBytes).consumerMainThread(TeamActionC2SPacket::handle).add();
 
         net.messageBuilder(SyncPlayerDropStateS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
                 .decoder(SyncPlayerDropStateS2CPacket::new).encoder(SyncPlayerDropStateS2CPacket::toBytes).consumerMainThread(SyncPlayerDropStateS2CPacket::handle).add();
@@ -55,6 +59,10 @@ public class ModMessages {
                 .decoder(SyncGasMaskAnimS2CPacket::new).encoder(SyncGasMaskAnimS2CPacket::toBytes).consumerMainThread(SyncGasMaskAnimS2CPacket::handle).add();
         net.messageBuilder(SyncDownedStateS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
                 .decoder(SyncDownedStateS2CPacket::new).encoder(SyncDownedStateS2CPacket::toBytes).consumerMainThread(SyncDownedStateS2CPacket::handle).add();
+        net.messageBuilder(SyncReviveProgressS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(SyncReviveProgressS2CPacket::new).encoder(SyncReviveProgressS2CPacket::toBytes).consumerMainThread(SyncReviveProgressS2CPacket::handle).add();
+        net.messageBuilder(SyncTeamsS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(SyncTeamsS2CPacket::new).encoder(SyncTeamsS2CPacket::toBytes).consumerMainThread(SyncTeamsS2CPacket::handle).add();
     }
 
     public static <MSG> void sendToServer(MSG msg) { if (INSTANCE != null) INSTANCE.sendToServer(msg); }

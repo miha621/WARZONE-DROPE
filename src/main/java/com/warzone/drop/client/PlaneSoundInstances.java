@@ -1,6 +1,7 @@
 package com.warzone.drop.client;
 
 import com.warzone.drop.entity.DropPlaneEntity;
+import com.warzone.drop.entity.ExtractionHeliEntity;
 import com.warzone.drop.sound.ModSounds;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
@@ -121,6 +122,35 @@ public class PlaneSoundInstances {
                 targetPitch = 0.96F + plane.getRampOpen() * 0.08F;
             }
 
+            this.volume = Mth.lerp(0.15F, this.volume, targetVol);
+            this.pitch = Mth.lerp(0.12F, this.pitch, targetPitch);
+        }
+    }
+
+    public static class HeliRotorSound extends AbstractTickableSoundInstance {
+        private final ExtractionHeliEntity heli;
+
+        public HeliRotorSound(ExtractionHeliEntity heli) {
+            super(ModSounds.HELI_ROTOR.get(), SoundSource.AMBIENT, SoundInstance.createUnseededRandom());
+            this.heli = heli;
+            this.looping = true;
+            this.delay = 0;
+            this.volume = 0.08F;
+            this.pitch = 1.0F;
+            this.attenuation = Attenuation.NONE;
+        }
+
+        @Override
+        public void tick() {
+            Minecraft mc = Minecraft.getInstance();
+            if (heli.isRemoved() || !heli.isAlive() || mc.player == null) {
+                this.stop();
+                return;
+            }
+            double dist = mc.player.position().distanceTo(heli.position());
+            float atten = (float) Mth.clamp(1.0 - dist / 160.0, 0.15, 1.0);
+            float targetVol = 1.15F * atten;
+            float targetPitch = heli.getPhase() == ExtractionHeliEntity.PHASE_DEPARTURE ? 1.08F : 0.98F;
             this.volume = Mth.lerp(0.15F, this.volume, targetVol);
             this.pitch = Mth.lerp(0.12F, this.pitch, targetPitch);
         }

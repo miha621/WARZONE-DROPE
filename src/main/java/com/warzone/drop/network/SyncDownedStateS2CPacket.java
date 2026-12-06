@@ -13,14 +13,17 @@ public class SyncDownedStateS2CPacket {
     private final boolean downed;
     private final int bleedoutTicks;
     private final int reviveTicks;
-    private final boolean reviving;
+    private final boolean selfReviving;
+    private final boolean beingRevivedByAlly;
 
-    public SyncDownedStateS2CPacket(int playerId, boolean downed, int bleedoutTicks, int reviveTicks, boolean reviving) {
+    public SyncDownedStateS2CPacket(int playerId, boolean downed, int bleedoutTicks,
+                                    int reviveTicks, boolean selfReviving, boolean beingRevivedByAlly) {
         this.playerId = playerId;
         this.downed = downed;
         this.bleedoutTicks = bleedoutTicks;
         this.reviveTicks = reviveTicks;
-        this.reviving = reviving;
+        this.selfReviving = selfReviving;
+        this.beingRevivedByAlly = beingRevivedByAlly;
     }
 
     public SyncDownedStateS2CPacket(FriendlyByteBuf buf) {
@@ -28,7 +31,8 @@ public class SyncDownedStateS2CPacket {
         this.downed = buf.readBoolean();
         this.bleedoutTicks = buf.readInt();
         this.reviveTicks = buf.readInt();
-        this.reviving = buf.readBoolean();
+        this.selfReviving = buf.readBoolean();
+        this.beingRevivedByAlly = buf.readBoolean();
     }
 
     public void toBytes(FriendlyByteBuf buf) {
@@ -36,11 +40,12 @@ public class SyncDownedStateS2CPacket {
         buf.writeBoolean(downed);
         buf.writeInt(bleedoutTicks);
         buf.writeInt(reviveTicks);
-        buf.writeBoolean(reviving);
+        buf.writeBoolean(selfReviving);
+        buf.writeBoolean(beingRevivedByAlly);
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
-                ClientDropState.updateDownedState(playerId, downed, bleedoutTicks, reviveTicks, reviving));
+                ClientDropState.updateDownedState(playerId, downed, bleedoutTicks, reviveTicks, selfReviving, beingRevivedByAlly));
     }
 }

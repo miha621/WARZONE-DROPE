@@ -107,6 +107,7 @@ public class DropManager {
                 new Vec3(rwX, rwY + 0.35, rwZ), rwYaw, participants);
         level.addFreshEntity(plane);
         activePlane = plane;
+        TeamManager.startMatch(level, participants);
 
         if (!fullIntroSequence) {
             for (ServerPlayer sp : participants) {
@@ -140,6 +141,7 @@ public class DropManager {
             activePlane.discard();
         }
         activePlane = null;
+        TeamManager.endMatch();
     }
 
     public static void ejectPlayerFromPlane(ServerPlayer player, DropPlaneEntity plane) {

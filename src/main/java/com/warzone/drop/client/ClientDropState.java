@@ -14,13 +14,13 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 public class ClientDropState {
     public static class TacticalPing {
         public final String owner;
         public final double x, y, z;
         public int ticksLeft;
-
         public TacticalPing(String owner, double x, double y, double z, int ticksLeft) {
             this.owner = owner; this.x = x; this.y = y; this.z = z; this.ticksLeft = ticksLeft;
         }
@@ -36,7 +36,12 @@ public class ClientDropState {
 
     private static final Map<Integer, Integer> PLAYER_STATES = new HashMap<>();
 
-    // Плавное состояние газовой зоны (интерполяция 60-240 FPS!)
+    // Команды (1..10, от 1 до 4 чел.)
+    public static int maxTeamSize = 4;
+    public static boolean friendlyFire = false;
+    public static final Map<UUID, Integer> PLAYER_TEAMS = new HashMap<>();
+
+    // Плавное состояние газовой зоны
     public static boolean zoneActive = false;
     public static double zoneCenterX = 0.0;
     public static double zoneCenterZ = 0.0;
@@ -51,36 +56,68 @@ public class ClientDropState {
     public static int zoneMaxTicks = 1;
     public static float zoneBaseDamage = 1.0F;
 
-    // Анимация надевания/снятия противогаза (14 тиков плавного скольжения визора)
     public static final int GAS_MASK_ANIM_MAX = 14;
     public static int gasMaskAnimTicks = 0;
     public static boolean gasMaskPuttingOn = true;
 
-    // Боевой HUD и состояние НОКАУТА / САМОРЕАНИМАЦИИ
     public static int localArmorPoints = 0;
     public static int localUavTicks = 0;
     public static final List<UavContact> UAV_CONTACTS = new ArrayList<>();
     public static final List<TacticalPing> ACTIVE_PINGS = new ArrayList<>();
 
+    // Состояние НОКАУТА и поднятия союзников
     private static final Set<Integer> DOWNED_PLAYERS = new HashSet<>();
-    private static final Set<Integer> REVIVING_PLAYERS = new HashSet<>();
+    private static final Set<Integer> SELF_REVIVING_PLAYERS = new HashSet<>();
     public static boolean localDowned = false;
     public static int localBleedoutTicks = 0;
     public static int localReviveTicks = 0;
-    public static boolean localReviving = false;
+    public static boolean localSelfReviving = false;
+    public static boolean localBeingRevivedByAlly = false;
+
+    // Когда МЫ поднимаем союзника на [F]
+    public static boolean revivingAllyActive = false;
+    public static String revivingAllyName = "";
+    public static int revivingAllyTicks = 0;
 
     public static void setPlayerState(int playerId, int state) {
         if (state == DropManager.STATE_NONE) PLAYER_STATES.remove(playerId);
         else PLAYER_STATES.put(playerId, state);
     }
 
-    public static int getPlayerState(int playerId) {
-        return PLAYER_STATES.getOrDefault(playerId, DropManager.STATE_NONE);
-    }
+    public static int getPlayerState(int playerId) { return PLAYER_STATES.getOrDefault(playerId, DropManager.STATE_NONE); }
 
     public static int getLocalState() {
         Minecraft mc = Minecraft.getInstance();
         return mc.player == null ? DropManager.STATE_NONE : getPlayerState(mc.player.getId());
+    }
+
+    public static void updateTeams(int maxSize, boolean ff, Map<UUID, Integer> teams) {
+        maxTeamSize = maxSize;
+        friendlyFire = ff;
+        PLAYER_TEAMS.clear();
+        PLAYER_TEAMS.putAll(teams);
+    }
+
+    public static int getPlayerTeam(UUID uuid) {
+        return PLAYER_TEAMS.getOrDefault(uuid, 0);
+    }
+
+    public static boolean isTeammateOfLocal(Player other) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || other == null) return false;
+        if (mc.player.getUUID().equals(other.getUUID())) return true;
+        int myT = getPlayerTeam(mc.player.getUUID());
+        int otherT = getPlayerTeam(other.getUUID());
+        return myT > 0 && myT == otherT;
+    }
+
+    public static boolean canLocalRevivePlayer(Player other) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || other == null || mc.player.getUUID().equals(other.getUUID())) return false;
+        int myT = getPlayerTeam(mc.player.getUUID());
+        int otherT = getPlayerTeam(other.getUUID());
+        if (myT > 0 || otherT > 0) return myT > 0 && myT == otherT;
+        return true;
     }
 
     public static void updateGasZone(boolean active, double cx, double cz,
@@ -104,7 +141,6 @@ public class ClientDropState {
             zoneCurrentRadius = curR;
             prevZoneRadius = curR;
         } else {
-            // Мягкая подтяжка без скачков
             zoneCurrentRadius = Mth.lerp(0.35F, zoneCurrentRadius, curR);
         }
     }
@@ -118,12 +154,13 @@ public class ClientDropState {
         gasMaskAnimTicks = GAS_MASK_ANIM_MAX;
     }
 
-    public static void updateDownedState(int playerId, boolean downed, int bleedoutTicks, int reviveTicks, boolean reviving) {
+    public static void updateDownedState(int playerId, boolean downed, int bleedoutTicks,
+                                         int reviveTicks, boolean selfReviving, boolean beingRevivedByAlly) {
         if (downed) DOWNED_PLAYERS.add(playerId);
         else DOWNED_PLAYERS.remove(playerId);
 
-        if (downed && reviving) REVIVING_PLAYERS.add(playerId);
-        else REVIVING_PLAYERS.remove(playerId);
+        if (downed && selfReviving) SELF_REVIVING_PLAYERS.add(playerId);
+        else SELF_REVIVING_PLAYERS.remove(playerId);
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.level != null) {
@@ -138,12 +175,19 @@ public class ClientDropState {
             localDowned = downed;
             localBleedoutTicks = bleedoutTicks;
             localReviveTicks = reviveTicks;
-            localReviving = reviving;
+            localSelfReviving = selfReviving;
+            localBeingRevivedByAlly = beingRevivedByAlly;
         }
     }
 
+    public static void updateRevivingAllyHud(boolean active, String targetName, int ticks) {
+        revivingAllyActive = active;
+        revivingAllyName = targetName;
+        revivingAllyTicks = ticks;
+    }
+
     public static boolean isPlayerDowned(int playerId) { return DOWNED_PLAYERS.contains(playerId); }
-    public static boolean isPlayerReviving(int playerId) { return REVIVING_PLAYERS.contains(playerId); }
+    public static boolean isPlayerSelfReviving(int playerId) { return SELF_REVIVING_PLAYERS.contains(playerId); }
 
     public static void updatePlayerWarzoneHud(int armorPoints, int uavTicks) {
         localArmorPoints = armorPoints;
@@ -153,9 +197,7 @@ public class ClientDropState {
 
     public static void updateUavContacts(List<Float> relX, List<Float> relZ, List<Boolean> isPlayer) {
         UAV_CONTACTS.clear();
-        for (int i = 0; i < relX.size(); i++) {
-            UAV_CONTACTS.add(new UavContact(relX.get(i), relZ.get(i), isPlayer.get(i)));
-        }
+        for (int i = 0; i < relX.size(); i++) UAV_CONTACTS.add(new UavContact(relX.get(i), relZ.get(i), isPlayer.get(i)));
     }
 
     public static void addPing(String owner, double x, double y, double z) {
@@ -167,7 +209,6 @@ public class ClientDropState {
         if (localUavTicks > 0) localUavTicks--;
         if (gasMaskAnimTicks > 0) gasMaskAnimTicks--;
 
-        // Непрерывное плавное сужение радиуса газовой зоны каждый тик!
         prevZoneRadius = zoneCurrentRadius;
         if (zoneActive) {
             if (zoneTimerTicks > 0) zoneTimerTicks--;
@@ -178,11 +219,15 @@ public class ClientDropState {
         }
 
         if (localDowned) {
-            if (localReviving) {
+            if (localSelfReviving || localBeingRevivedByAlly) {
                 localReviveTicks = Math.min(WarzonePlayerData.SELF_REVIVE_NEEDED_TICKS, localReviveTicks + 1);
             } else if (localBleedoutTicks > 0) {
                 localBleedoutTicks--;
             }
+        }
+
+        if (revivingAllyActive) {
+            revivingAllyTicks = Math.min(WarzonePlayerData.ALLY_REVIVE_NEEDED_TICKS, revivingAllyTicks + 1);
         }
 
         Iterator<TacticalPing> it = ACTIVE_PINGS.iterator();
@@ -195,6 +240,7 @@ public class ClientDropState {
 
     public static void reset() {
         PLAYER_STATES.clear();
+        PLAYER_TEAMS.clear();
         zoneActive = false;
         gasMaskAnimTicks = 0;
         localArmorPoints = 0;
@@ -202,10 +248,13 @@ public class ClientDropState {
         UAV_CONTACTS.clear();
         ACTIVE_PINGS.clear();
         DOWNED_PLAYERS.clear();
-        REVIVING_PLAYERS.clear();
+        SELF_REVIVING_PLAYERS.clear();
         localDowned = false;
         localBleedoutTicks = 0;
         localReviveTicks = 0;
-        localReviving = false;
+        localSelfReviving = false;
+        localBeingRevivedByAlly = false;
+        revivingAllyActive = false;
+        revivingAllyTicks = 0;
     }
 }

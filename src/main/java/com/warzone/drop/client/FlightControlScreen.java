@@ -113,13 +113,16 @@ public class FlightControlScreen extends Screen {
             b.setMessage(getChuteLabel());
         }).bounds(rx + halfW + 4, panelTop + 154, halfW, 17).build());
 
-        // Кнопка перехода к Генератору газовой зоны
-        this.addRenderableWidget(Button.builder(Component.literal("§2☢ Настроить газовую зону"), b ->
+        // Вкладки Командного компьютера: Газовая зона + Команды (1-10)
+        this.addRenderableWidget(Button.builder(Component.literal("§2☢ Зона"), b ->
                 Minecraft.getInstance().setScreen(new ZoneControlScreen(centerPos)))
-                .bounds(rx, panelTop + 175, rw, 18).build());
+                .bounds(rx, panelTop + 175, halfW, 18).build());
+        this.addRenderableWidget(Button.builder(Component.literal("§b★ Команды"), b ->
+                Minecraft.getInstance().setScreen(new TeamControlScreen(centerPos)))
+                .bounds(rx + halfW + 4, panelTop + 175, halfW, 18).build());
 
         // СТАРТ ВЫСАДКИ
-        this.addRenderableWidget(Button.builder(Component.literal("§a▶ СТАРТ ВЫСАДКИ"), b -> {
+        this.addRenderableWidget(Button.builder(Component.literal("§a▶ СТАРТ ИГРЫ (ВЫСАДКА)"), b -> {
             readInputs();
             float speedBpt = Math.max(0.1F, speedMps / 20.0F);
             ModMessages.sendToServer(new StartDropC2SPacket(

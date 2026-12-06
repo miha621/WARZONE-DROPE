@@ -50,6 +50,7 @@ public class GasZoneManager {
     private static final Map<UUID, Integer> RESPAWN_GAS_GRACE = new HashMap<>();
     private static final Random RESPAWN_RNG = new Random();
     public static float cfgStartRadius = 260.0F;
+    public static float cfgFinalRadius = 0.0F;
     public static int cfgTotalStages = 4;
     public static int cfgWaitSeconds = 35;
     public static int cfgShrinkSeconds = 30;
@@ -74,12 +75,13 @@ public class GasZoneManager {
 
     public static boolean isActive() { return active; }
 
-    public static void updateConfig(double cx, double cz, float startR, int stages, int waitSec, int shrinkSec, float baseDmg) {
+    public static void updateConfig(double cx, double cz, float startR, float finalR, int stages, int waitSec, int shrinkSec, float baseDmg) {
         hasCustomCenter = true;
         cfgCenterX = cx;
         cfgCenterZ = cz;
         // Без верхних потолков — только безопасные минимумы!
         cfgStartRadius = Math.max(5.0F, startR);
+        cfgFinalRadius = Mth.clamp(finalR, 0.0F, cfgStartRadius);
         cfgTotalStages = Mth.clamp(stages, 1, 30);
         cfgWaitSeconds = Math.max(1, waitSec);
         cfgShrinkSeconds = Math.max(1, shrinkSec);
@@ -89,12 +91,12 @@ public class GasZoneManager {
     public static void startConfiguredZone(ServerLevel level, double fallbackX, double fallbackZ) {
         double cx = hasCustomCenter ? cfgCenterX : fallbackX;
         double cz = hasCustomCenter ? cfgCenterZ : fallbackZ;
-        startZone(level, cx, cz, cfgStartRadius, cfgTotalStages, cfgWaitSeconds, cfgShrinkSeconds, cfgBaseDamage);
+        startZone(level, cx, cz, cfgStartRadius, cfgFinalRadius, cfgTotalStages, cfgWaitSeconds, cfgShrinkSeconds, cfgBaseDamage);
     }
 
-    public static void startZone(ServerLevel level, double cx, double cz, float startR,
+    public static void startZone(ServerLevel level, double cx, double cz, float startR, float finalR,
                                  int stages, int waitSec, int shrinkSec, float baseDmg) {
-        updateConfig(cx, cz, startR, stages, waitSec, shrinkSec, baseDmg);
+        updateConfig(cx, cz, startR, finalR, stages, waitSec, shrinkSec, baseDmg);
 
         active = true;
         activeLevel = level;
@@ -121,10 +123,10 @@ public class GasZoneManager {
         shrinking = false;
         stageStartRadius = currentRadius;
         if (stage >= totalStages) {
-            stageTargetRadius = 0.0F;
+            stageTargetRadius = cfgFinalRadius;
         } else {
-            float fractionLeft = (float) (totalStages - stage) / (float) totalStages;
-            stageTargetRadius = Math.max(5.0F, cfgStartRadius * fractionLeft);
+            float progress = (float) stage / (float) totalStages;
+            stageTargetRadius = Mth.lerp(progress, cfgStartRadius, cfgFinalRadius);
         }
         stageMaxTicks = waitTicks;
         stageTimerTicks = waitTicks;
@@ -270,6 +272,10 @@ public class GasZoneManager {
                     shrinking = false;
                     stageTimerTicks = 0;
                     broadcastZone(activeLevel);
+                    for (ServerPlayer sp : activeLevel.players()) {
+                        sp.displayClientMessage(Component.literal(
+                                String.format("§a[ЗОНА ОСТАНОВИЛАСЬ] §fФинальный радиус: %.0fм от центра!", currentRadius)), true);
+                    }
                 }
             }
         }

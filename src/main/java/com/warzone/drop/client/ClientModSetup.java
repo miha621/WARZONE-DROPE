@@ -1,6 +1,7 @@
 package com.warzone.drop.client;
 
 import com.warzone.drop.WarzoneDropMod;
+import com.warzone.drop.client.syringe.SelfReviveModel;
 import com.warzone.drop.entity.ModEntities;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.resources.ResourceLocation;
@@ -13,11 +14,14 @@ import net.minecraftforge.fml.common.Mod;
 public class ClientModSetup {
     public static final ModelLayerLocation GAS_MASK_LAYER = new ModelLayerLocation(
             new ResourceLocation(WarzoneDropMod.MOD_ID, "gas_mask"), "main");
+    public static final ModelLayerLocation SELF_REVIVE_LAYER = new ModelLayerLocation(
+            new ResourceLocation(WarzoneDropMod.MOD_ID, "self_revive_syringe"), "main");
 
     @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(ModEntities.DROP_PLANE.get(), DropPlaneRenderer::new);
         event.registerEntityRenderer(ModEntities.GAS_MISSILE.get(), GasMissileRenderer::new);
+        event.registerEntityRenderer(ModEntities.EXTRACTION_HELI.get(), ExtractionHeliRenderer::new);
         event.registerEntityRenderer(ModEntities.LOADOUT_CRATE.get(), LoadoutCrateRenderer::new);
         event.registerEntityRenderer(ModEntities.CUTSCENE_CAMERA.get(), CutsceneCameraRenderer::new);
     }
@@ -25,5 +29,6 @@ public class ClientModSetup {
     @SubscribeEvent
     public static void registerLayers(EntityRenderersEvent.RegisterLayerDefinitions event) {
         event.registerLayerDefinition(GAS_MASK_LAYER, GasMaskModel::createLayer);
+        event.registerLayerDefinition(SELF_REVIVE_LAYER, SelfReviveModel::createLayer);
     }
 }

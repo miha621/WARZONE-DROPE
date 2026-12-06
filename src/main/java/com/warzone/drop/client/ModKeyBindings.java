@@ -28,9 +28,18 @@ public class ModKeyBindings {
             "key.category.warzonedrop"
     );
 
+    public static final KeyMapping REVIVE_ALLY_KEY = new KeyMapping(
+            "key.warzonedrop.revive_ally",
+            KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_F,
+            "key.category.warzonedrop"
+    );
+
     @SubscribeEvent
     public static void registerKeys(RegisterKeyMappingsEvent event) {
         event.register(PING_KEY);
         event.register(SELF_REVIVE_KEY);
+        event.register(REVIVE_ALLY_KEY);
     }
 }

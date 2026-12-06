@@ -12,6 +12,10 @@ public class ClientDropHelper {
         Minecraft.getInstance().setScreen(new ZoneControlScreen(origin));
     }
 
+    public static void openTeamScreen(BlockPos origin) {
+        Minecraft.getInstance().setScreen(new TeamControlScreen(origin));
+    }
+
     public static void openBuyScreen() {
         Minecraft.getInstance().setScreen(new BuyStationScreen());
     }

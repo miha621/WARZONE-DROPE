@@ -28,6 +28,14 @@ public class ModEntities {
                             .updateInterval(1)
                             .build("gas_missile"));
 
+    public static final RegistryObject<EntityType<ExtractionHeliEntity>> EXTRACTION_HELI =
+            ENTITY_TYPES.register("extraction_heli", () ->
+                    EntityType.Builder.<ExtractionHeliEntity>of(ExtractionHeliEntity::new, MobCategory.MISC)
+                            .sized(4.5F, 3.2F)
+                            .clientTrackingRange(36)
+                            .updateInterval(1)
+                            .build("extraction_heli"));
+
     public static final RegistryObject<EntityType<LoadoutCrateEntity>> LOADOUT_CRATE =
             ENTITY_TYPES.register("loadout_crate", () ->
                     EntityType.Builder.<LoadoutCrateEntity>of(LoadoutCrateEntity::new, MobCategory.MISC)
