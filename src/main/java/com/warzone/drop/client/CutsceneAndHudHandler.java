@@ -37,7 +37,10 @@ import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.ComputeFovModifierEvent;
 import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
+import net.minecraftforge.client.event.RenderArmEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
+import net.minecraftforge.client.event.RenderPlayerEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -186,9 +189,10 @@ public class CutsceneAndHudHandler {
      * Возвращает true в любой кадр любой кат-сцены (взлёт, ракета из бункера, вылет C-130,
      * грузовой отсек или вертолёт победы), чтобы мгновенно скрывать руки и весь ванильный HUD/хотбар без F1!
      */
-    private static boolean isAnyCutsceneRunning(Minecraft mc) {
+    public static boolean isAnyCutsceneRunning(Minecraft mc) {
         if (cutsceneActive) return true;
-        if (mc.player == null || mc.level == null) return false;
+        if (mc == null || mc.player == null || mc.level == null) return false;
+        if (cameraDummy != null && mc.getCameraEntity() == cameraDummy) return true;
         if (findActiveExtractionHeli(mc) != null) return true;
         if (mc.player.getVehicle() instanceof DropPlaneEntity plane) {
             int p = plane.getPhase();
@@ -452,15 +456,32 @@ public class CutsceneAndHudHandler {
     }
 
     // От 1-го лица во время самореанимации рисуем 3D-шприц, который резко втыкается вниз в ногу!
-    // Скрываем весь стандартный HUD (хотбар, жизни, голод, опыт, прицел, броня) во время любой кат-сцены — как F1!
-    @SubscribeEvent
+    // Скрываем весь стандартный HUD (хотбар, жизни, голод, опыт, прицел, броня) во время любой кат-сцены!
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRenderGuiOverlayPre(RenderGuiOverlayEvent.Pre event) {
         if (isAnyCutsceneRunning(Minecraft.getInstance())) {
             event.setCanceled(true);
         }
     }
 
-    @SubscribeEvent
+    // Полностью убираем руки и предметы от 1-го лица на весь период любой кат-сцены!
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onRenderArm(RenderArmEvent event) {
+        if (isAnyCutsceneRunning(Minecraft.getInstance())) {
+            event.setCanceled(true);
+        }
+    }
+
+    // Во время кат-сцены ракеты скрываем игроков, висящих в высотном самолёте ожидания
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onRenderPlayerDuringMissile(RenderPlayerEvent.Pre event) {
+        if (event.getEntity().getVehicle() instanceof DropPlaneEntity plane
+                && plane.getPhase() == DropPlaneEntity.PHASE_MISSILE_CUTSCENE) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRenderHand(RenderHandEvent event) {
         if (isAnyCutsceneRunning(Minecraft.getInstance())) {
             event.setCanceled(true);

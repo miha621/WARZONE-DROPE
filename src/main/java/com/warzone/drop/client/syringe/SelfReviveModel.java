@@ -12,9 +12,12 @@ import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.client.renderer.RenderType;
 
 /**
- * Объёмная 3D-модель медицинского шприца самореанимации (Warzone):
- * стальная игла, конусная насадка, стеклянный цилиндр со светящимся зелёным стимулятором,
- * крылья упора для пальцев, подвижный поршень и кнопка-упор.
+ * Ультра-детализированная 3D-модель боевого Шприца самореанимации (Warzone Stim):
+ * - Хирургическая стальная игла со скошенным остриём и резьбовым шестигранным фиксатором.
+ * - Кристально-прозрачная градуированная колба (256x256 HD текстура с рисками дозировки).
+ * - Светящийся изумрудный стимулятор внутри колбы (FULL_BRIGHT) с плавным опустошением.
+ * - Две титановые защитные боковые дуги каркаса, медицинское красно-белое кольцо с крестом,
+ *   рифлёные эргономичные крылья для пальцев и подвижный поршень с красной кнопкой упора.
  */
 public class SelfReviveModel extends Model {
     private final ModelPart solidGroup;
@@ -39,45 +42,74 @@ public class SelfReviveModel extends Model {
         PartDefinition glass = root.addOrReplaceChild("glass", CubeListBuilder.create(), PartPose.ZERO);
         PartDefinition plunger = root.addOrReplaceChild("plunger", CubeListBuilder.create(), PartPose.ZERO);
 
-        // Игла (смотрит вниз по +Y — удобно для укола в ногу!)
-        solid.addOrReplaceChild("needle_tip",
-                CubeListBuilder.create().texOffs(0, 0).addBox(-0.22F, 4.4F, -0.22F, 0.44F, 4.2F, 0.44F),
+        // --- 1. СТАЛЬНАЯ ИГЛА И РЕЗЬБОВОЙ КОНУС (вниз по +Y для укола в ногу) ---
+        solid.addOrReplaceChild("needle_shaft",
+                CubeListBuilder.create().texOffs(0, 0).addBox(-0.18F, 4.6F, -0.18F, 0.36F, 4.2F, 0.36F),
                 PartPose.ZERO);
-        // Конус крепления иглы
-        solid.addOrReplaceChild("needle_hub",
-                CubeListBuilder.create().texOffs(64, 0).addBox(-0.75F, 2.8F, -0.75F, 1.50F, 1.7F, 1.50F),
+        solid.addOrReplaceChild("needle_bevel_tip",
+                CubeListBuilder.create().texOffs(4, 0).addBox(-0.11F, 8.7F, -0.11F, 0.22F, 1.1F, 0.22F),
                 PartPose.ZERO);
-        // Нижнее металлическое кольцо цилиндра + красная медицинская полоса
+        solid.addOrReplaceChild("needle_luer_cone",
+                CubeListBuilder.create().texOffs(0, 12).addBox(-0.56F, 3.4F, -0.56F, 1.12F, 1.35F, 1.12F),
+                PartPose.ZERO);
+        solid.addOrReplaceChild("needle_hex_nut",
+                CubeListBuilder.create().texOffs(64, 0).addBox(-0.92F, 2.55F, -0.92F, 1.84F, 0.95F, 1.84F),
+                PartPose.ZERO);
+
+        // --- 2. ЗАЩИТНЫЙ ТИТАНОВЫЙ КАРКАС КОЛБЫ И МЕДИЦИНСКОЕ КОЛЬЦО ---
         solid.addOrReplaceChild("barrel_cap_bottom",
-                CubeListBuilder.create().texOffs(64, 16).addBox(-1.35F, 1.9F, -1.35F, 2.70F, 1.0F, 2.70F),
+                CubeListBuilder.create().texOffs(64, 14).addBox(-1.42F, 1.80F, -1.42F, 2.84F, 0.85F, 2.84F),
                 PartPose.ZERO);
-        solid.addOrReplaceChild("medical_red_ring",
-                CubeListBuilder.create().texOffs(64, 64).addBox(-1.42F, 1.15F, -1.42F, 2.84F, 0.78F, 2.84F),
+        // Красно-белый медицинский пояс с крестом (зона u=64, v=64..86 в логических 128x128)
+        solid.addOrReplaceChild("medical_cross_band",
+                CubeListBuilder.create().texOffs(64, 64).addBox(-1.48F, 0.72F, -1.48F, 2.96F, 1.12F, 2.96F),
                 PartPose.ZERO);
-        // Верхний полимерный фланец + крылья упора для пальцев
-        solid.addOrReplaceChild("finger_flange",
-                CubeListBuilder.create().texOffs(64, 30).addBox(-2.85F, -4.4F, -1.35F, 5.70F, 0.85F, 2.70F),
+        // Две прочные титановые боковые дуги-рейки, защищающие стеклянную колбу
+        solid.addOrReplaceChild("guard_rail_left",
+                CubeListBuilder.create().texOffs(0, 24).addBox(-1.66F, -4.15F, -0.32F, 0.34F, 6.25F, 0.64F),
+                PartPose.ZERO);
+        solid.addOrReplaceChild("guard_rail_right",
+                CubeListBuilder.create().texOffs(0, 24).addBox(1.32F, -4.15F, -0.32F, 0.34F, 6.25F, 0.64F),
+                PartPose.ZERO);
+        // Верхний полимерный фиксатор и эргономичные рифлёные крылья упора для пальцев
+        solid.addOrReplaceChild("barrel_cap_top",
+                CubeListBuilder.create().texOffs(64, 28).addBox(-1.54F, -4.50F, -1.54F, 3.08F, 0.92F, 3.08F),
+                PartPose.ZERO);
+        solid.addOrReplaceChild("finger_wing_left",
+                CubeListBuilder.create().texOffs(64, 42).addBox(-3.25F, -4.45F, -1.15F, 1.80F, 0.72F, 2.30F),
+                PartPose.ZERO);
+        solid.addOrReplaceChild("finger_wing_right",
+                CubeListBuilder.create().texOffs(64, 42).addBox(1.45F, -4.45F, -1.15F, 1.80F, 0.72F, 2.30F),
                 PartPose.ZERO);
 
-        // Полупрозрачный стеклянный цилиндр
+        // --- 3. ГРАДУИРОВАННАЯ СТЕКЛЯННАЯ КОЛБА ---
         glass.addOrReplaceChild("glass_barrel",
-                CubeListBuilder.create().texOffs(0, 64).addBox(-1.30F, -3.65F, -1.30F, 2.60F, 5.65F, 2.60F),
+                CubeListBuilder.create().texOffs(0, 64).addBox(-1.32F, -3.72F, -1.32F, 2.64F, 5.58F, 2.64F),
                 PartPose.ZERO);
 
-        // Светящийся изумрудно-зелёный медицинский стимулятор внутри колбы (FULL_BRIGHT!)
+        // --- 4. СВЕТЯЩИЙСЯ ИЗУМРУДНЫЙ АДРЕНАЛИНОВЫЙ СТИМУЛЯТОР (FULL_BRIGHT) ---
         liquid.addOrReplaceChild("stim_liquid",
-                CubeListBuilder.create().texOffs(64, 82).addBox(-1.02F, -2.95F, -1.02F, 2.04F, 4.70F, 2.04F),
+                CubeListBuilder.create().texOffs(64, 90).addBox(-1.04F, -3.05F, -1.04F, 2.08F, 4.78F, 2.08F),
                 PartPose.ZERO);
 
-        // Подвижный поршень со штоком и кнопкой большого пальца (вдвигается вниз при уколе!)
-        plunger.addOrReplaceChild("plunger_stopper",
-                CubeListBuilder.create().texOffs(64, 44).addBox(-1.06F, -3.55F, -1.06F, 2.12F, 0.75F, 2.12F),
+        // --- 5. ПОДВИЖНЫЙ ПОРШЕНЬ СО ШТОКОМ, ПРУЖИНОЙ И КРАСНОЙ КНОПКОЙ АКТИВАЦИИ ---
+        plunger.addOrReplaceChild("plunger_stopper_1",
+                CubeListBuilder.create().texOffs(64, 14).addBox(-1.08F, -3.62F, -1.08F, 2.16F, 0.55F, 2.16F),
                 PartPose.ZERO);
-        plunger.addOrReplaceChild("plunger_rod",
-                CubeListBuilder.create().texOffs(0, 16).addBox(-0.42F, -7.8F, -0.42F, 0.84F, 4.4F, 0.84F),
+        plunger.addOrReplaceChild("plunger_stopper_2",
+                CubeListBuilder.create().texOffs(64, 28).addBox(-1.02F, -3.02F, -1.02F, 2.04F, 0.35F, 2.04F),
                 PartPose.ZERO);
-        plunger.addOrReplaceChild("plunger_thumb_pad",
-                CubeListBuilder.create().texOffs(64, 0).addBox(-1.55F, -8.5F, -1.55F, 3.10F, 0.75F, 3.10F),
+        plunger.addOrReplaceChild("plunger_rod_x",
+                CubeListBuilder.create().texOffs(0, 12).addBox(-0.46F, -8.35F, -0.18F, 0.92F, 4.85F, 0.36F),
+                PartPose.ZERO);
+        plunger.addOrReplaceChild("plunger_rod_z",
+                CubeListBuilder.create().texOffs(0, 12).addBox(-0.18F, -8.35F, -0.46F, 0.36F, 4.85F, 0.92F),
+                PartPose.ZERO);
+        plunger.addOrReplaceChild("plunger_thumb_base",
+                CubeListBuilder.create().texOffs(64, 0).addBox(-1.68F, -9.05F, -1.68F, 3.36F, 0.72F, 3.36F),
+                PartPose.ZERO);
+        plunger.addOrReplaceChild("plunger_red_button",
+                CubeListBuilder.create().texOffs(64, 64).addBox(-1.12F, -9.35F, -1.12F, 2.24F, 0.36F, 2.24F),
                 PartPose.ZERO);
 
         return LayerDefinition.create(mesh, 128, 128);
@@ -87,22 +119,19 @@ public class SelfReviveModel extends Model {
                               int light, int fullBright, int overlay, float plungeFraction) {
         this.solidGroup.render(poseStack, solidVc, light, overlay, 1.0F, 1.0F, 1.0F, 1.0F);
 
-        // Поршень плавно опускается вниз (по +Y) во время инъекции!
         poseStack.pushPose();
-        poseStack.translate(0.0F, plungeFraction * 0.24F, 0.0F);
+        poseStack.translate(0.0F, plungeFraction * 0.26F, 0.0F);
         this.plungerPart.render(poseStack, solidVc, light, overlay, 1.0F, 1.0F, 1.0F, 1.0F);
         poseStack.popPose();
 
-        // Светящаяся зелёная жидкость стимулятора уменьшается по мере введения
         float remain = Math.max(0.08F, 1.0F - plungeFraction * 0.88F);
         poseStack.pushPose();
-        poseStack.translate(0.0F, (1.0F - remain) * 0.12F, 0.0F);
+        poseStack.translate(0.0F, (1.0F - remain) * 0.13F, 0.0F);
         poseStack.scale(1.0F, remain, 1.0F);
         this.liquidGroup.render(poseStack, solidVc, fullBright, overlay, 1.0F, 1.0F, 1.0F, 1.0F);
         poseStack.popPose();
 
-        // Стеклянная колба поверх жидкости
-        this.glassGroup.render(poseStack, glassVc, light, overlay, 1.0F, 1.0F, 1.0F, 0.72F);
+        this.glassGroup.render(poseStack, glassVc, light, overlay, 1.0F, 1.0F, 1.0F, 0.70F);
     }
 
     @Override

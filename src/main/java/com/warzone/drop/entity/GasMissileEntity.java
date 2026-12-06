@@ -11,6 +11,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -187,13 +188,16 @@ public class GasMissileEntity extends Entity {
         Vec3 launch = getLaunchPos();
 
         if (age == 3) {
-            // Звук тяжёлой гидравлики открывающихся створок шахты бункера
             sl.playSound(null, launch.x, launch.y, launch.z,
                     ModSounds.RAMP_OPEN.get(), SoundSource.AMBIENT, 3.0F, 0.45F);
+            for (ServerPlayer sp : sl.players()) {
+                sp.playNotifySound(ModSounds.RAMP_OPEN.get(), SoundSource.AMBIENT, 0.95F, 0.45F);
+            }
         }
         if (age == 8 || age == 20 || age == 32) {
-            sl.playSound(null, launch.x, launch.y, launch.z,
-                    ModSounds.RED_BEEP.get(), SoundSource.AMBIENT, 2.5F, 0.65F);
+            for (ServerPlayer sp : sl.players()) {
+                sp.playNotifySound(ModSounds.RED_BEEP.get(), SoundSource.AMBIENT, 0.75F, 0.68F);
+            }
         }
 
         if (age <= SILO_OPEN_TICKS) {
@@ -208,7 +212,10 @@ public class GasMissileEntity extends Entity {
             }
             if (age == SILO_OPEN_TICKS) {
                 sl.playSound(null, launch.x, launch.y, launch.z,
-                        ModSounds.MISSILE_LAUNCH.get(), SoundSource.AMBIENT, 4.0F, 0.48F);
+                        ModSounds.MISSILE_LAUNCH.get(), SoundSource.AMBIENT, 4.0F, 0.95F);
+                for (ServerPlayer sp : sl.players()) {
+                    sp.playNotifySound(ModSounds.MISSILE_LAUNCH.get(), SoundSource.AMBIENT, 1.15F, 0.96F);
+                }
             }
         } else if (age <= IMPACT_TICK) {
             Vec3 pos = samplePosition(age);
@@ -241,7 +248,10 @@ public class GasMissileEntity extends Entity {
             this.setPos(imp.x, imp.y, imp.z);
 
             sl.playSound(null, imp.x, imp.y, imp.z,
-                    ModSounds.MISSILE_EXPLODE.get(), SoundSource.AMBIENT, 5.0F, 0.45F);
+                    ModSounds.MISSILE_EXPLODE.get(), SoundSource.AMBIENT, 6.0F, 1.0F);
+            for (ServerPlayer sp : sl.players()) {
+                sp.playNotifySound(ModSounds.MISSILE_EXPLODE.get(), SoundSource.AMBIENT, 1.45F, 1.0F);
+            }
             sl.sendParticles(ParticleTypes.EXPLOSION_EMITTER, imp.x, imp.y + 3.0, imp.z, 12, 4.5, 3.2, 4.5, 0.0);
             sl.sendParticles(ParticleTypes.FLASH, imp.x, imp.y + 5.5, imp.z, 4, 1.2, 1.2, 1.2, 0.0);
 
