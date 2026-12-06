@@ -19,6 +19,16 @@ public class ModSounds {
     public static final RegistryObject<SoundEvent> GREEN_HORN = register("green_horn");
     public static final RegistryObject<SoundEvent> JUMP_WHOOSH = register("jump_whoosh");
     public static final RegistryObject<SoundEvent> CHUTE_OPEN = register("chute_open");
+    public static final RegistryObject<SoundEvent> MISSILE_LAUNCH = register("missile_launch");
+    public static final RegistryObject<SoundEvent> MISSILE_EXPLODE = register("missile_explode");
+    public static final RegistryObject<SoundEvent> GAS_HISS = register("gas_hiss");
+    public static final RegistryObject<SoundEvent> FILTER_BREAK = register("filter_break");
+    public static final RegistryObject<SoundEvent> FILTER_REPLACE = register("filter_replace");
+    public static final RegistryObject<SoundEvent> PLATE_INSERT = register("plate_insert");
+    public static final RegistryObject<SoundEvent> UAV_ONLINE = register("uav_online");
+    public static final RegistryObject<SoundEvent> PING_MARK = register("ping_mark");
+    public static final RegistryObject<SoundEvent> BUY_CONFIRM = register("buy_confirm");
+    public static final RegistryObject<SoundEvent> SELF_REVIVE_USE = register("self_revive_use");
 
     private static RegistryObject<SoundEvent> register(String name) {
         return SOUND_EVENTS.register(name,

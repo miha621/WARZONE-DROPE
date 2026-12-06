@@ -3,6 +3,8 @@ package com.warzone.drop.data;
 import com.warzone.drop.WarzoneDropMod;
 import com.warzone.drop.entity.DropPlaneEntity;
 import com.warzone.drop.entity.ModEntities;
+import com.warzone.drop.item.GasMaskItem;
+import com.warzone.drop.item.ModItems;
 import com.warzone.drop.network.ModMessages;
 import com.warzone.drop.network.SyncPlayerDropStateS2CPacket;
 import com.warzone.drop.sound.ModSounds;
@@ -14,6 +16,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityMountEvent;
@@ -52,19 +56,16 @@ public class DropManager {
     }
 
     public static void clearPlaneIfMatches(DropPlaneEntity plane) {
-        if (activePlane == plane) {
-            activePlane = null;
-        }
+        if (activePlane == plane) activePlane = null;
     }
 
     public static void startDropSequence(ServerPlayer initiator,
                                          double startX, double startZ,
                                          double endX, double endZ,
                                          double altitudeY, float speed,
-                                         int targetMode, boolean autoParachute) {
+                                         int targetMode, boolean autoParachute,
+                                         boolean fullIntroSequence, int boardingSeconds) {
         ServerLevel level = initiator.serverLevel();
-
-        // Останавливаем старый самолёт, если он уже летит
         stopActiveDrop(level);
 
         List<ServerPlayer> participants = new ArrayList<>();
@@ -72,40 +73,58 @@ public class DropManager {
             participants.add(initiator);
         } else if (targetMode == TARGET_NEARBY) {
             for (ServerPlayer p : level.players()) {
-                if (p.distanceToSqr(initiator) <= 100.0 * 100.0) {
-                    participants.add(p);
-                }
+                if (p.distanceToSqr(initiator) <= 100.0 * 100.0) participants.add(p);
             }
         } else {
             participants.addAll(level.players());
         }
-
-        if (participants.isEmpty()) {
-            participants.add(initiator);
-        }
+        if (participants.isEmpty()) participants.add(initiator);
 
         DropPlaneEntity plane = ModEntities.DROP_PLANE.get().create(level);
         if (plane == null) return;
 
         Vec3 start = new Vec3(startX, altitudeY, startZ);
         Vec3 end = new Vec3(endX, altitudeY, endZ);
-        if (start.distanceToSqr(end) < 100.0) {
-            end = start.add(0, 0, 400.0);
+        if (start.distanceToSqr(end) < 100.0) end = start.add(0, 0, 400.0);
+
+        // Позиционируем самолёт на взлётной площадке перед игроком (в 14 блоках впереди) для фазы погрузки!
+        Vec3 lookFlat = new Vec3(initiator.getLookAngle().x, 0.0, initiator.getLookAngle().z);
+        if (lookFlat.lengthSqr() < 0.01) lookFlat = new Vec3(0, 0, 1);
+        else lookFlat = lookFlat.normalize();
+
+        double rwX = initiator.getX() + lookFlat.x * 13.0;
+        double rwZ = initiator.getZ() + lookFlat.z * 13.0;
+        int rwY = Math.max((int) initiator.getY(), level.getHeight(Heightmap.Types.WORLD_SURFACE, (int) rwX, (int) rwZ));
+        float rwYaw = (float) Math.toDegrees(Math.atan2(-lookFlat.x, lookFlat.z));
+
+        // Сохраняем центр маршрута как центр газовой зоны, если центр зоны ещё не настраивался
+        if (GasZoneManager.cfgCenterX == 0.0 && GasZoneManager.cfgCenterZ == 0.0) {
+            GasZoneManager.cfgCenterX = (startX + endX) * 0.5;
+            GasZoneManager.cfgCenterZ = (startZ + endZ) * 0.5;
         }
 
-        plane.configureFlight(start, end, speed, autoParachute);
+        plane.configureFlight(start, end, speed, autoParachute, fullIntroSequence, boardingSeconds,
+                new Vec3(rwX, rwY + 0.35, rwZ), rwYaw, participants);
         level.addFreshEntity(plane);
         activePlane = plane;
 
-        // Загружаем всех участников в грузовой отсек самолёта
-        for (ServerPlayer sp : participants) {
-            setPlayerDropState(sp, STATE_NONE);
-            PLAYER_AUTO_CHUTE.put(sp.getUUID(), autoParachute);
-            LANDING_GRACE.add(sp.getUUID());
-            sp.fallDistance = 0.0F;
-            sp.teleportTo(plane.getX(), plane.getY() + 0.5, plane.getZ());
-            sp.startRiding(plane, true);
-            sp.displayClientMessage(Component.literal("§a[WARZONE] §fПодготовка к высадке! Борт C-130 входит в зону."), true);
+        if (!fullIntroSequence) {
+            for (ServerPlayer sp : participants) {
+                setPlayerDropState(sp, STATE_NONE);
+                PLAYER_AUTO_CHUTE.put(sp.getUUID(), autoParachute);
+                LANDING_GRACE.add(sp.getUUID());
+                sp.fallDistance = 0.0F;
+                sp.teleportTo(plane.getX(), plane.getY() + 0.5, plane.getZ());
+                sp.startRiding(plane, true);
+                sp.displayClientMessage(Component.literal("§a[WARZONE] §fПодготовка к высадке! Борт C-130 входит в зону."), true);
+            }
+        } else {
+            for (ServerPlayer sp : participants) {
+                setPlayerDropState(sp, STATE_NONE);
+                PLAYER_AUTO_CHUTE.put(sp.getUUID(), autoParachute);
+                LANDING_GRACE.add(sp.getUUID());
+                sp.displayClientMessage(Component.literal("§a[ПОГРУЗКА] §fБорт C-130 на полосе! Заходите на рампу — взлёт через " + boardingSeconds + "с!"), true);
+            }
         }
     }
 
@@ -129,7 +148,6 @@ public class DropManager {
         player.stopRiding();
         ALLOW_DISMOUNT.remove(uuid);
 
-        // Выбрасываем игрока ровно с открытой задней рампы самолёта
         Vec3 exitPos = plane.localToWorld(0.0, -0.35, -7.8);
         Vec3 backDir = plane.getFlightDirection().scale(-0.45);
         player.teleportTo(exitPos.x, exitPos.y, exitPos.z);
@@ -141,11 +159,26 @@ public class DropManager {
         PLAYER_AUTO_CHUTE.put(uuid, plane.isAutoParachute());
         setPlayerDropState(player, STATE_SKYDIVING);
 
+        // ВЫДАЁМ ПРОТИВОГАЗ (С ФИЛЬТРОМ НА 2 МИНУТЫ) В ИНВЕНТАРЬ ПОСЛЕ ПРЫЖКА С САМОЛЁТА!
+        boolean alreadyHasMask = false;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            if (player.getInventory().getItem(i).is(ModItems.GAS_MASK.get())) {
+                alreadyHasMask = true;
+                break;
+            }
+        }
+        if (!alreadyHasMask) {
+            ItemStack mask = GasMaskItem.createFreshMask();
+            if (!player.getInventory().add(mask)) {
+                player.drop(mask, false);
+            }
+        }
+
         ServerLevel sl = player.serverLevel();
         sl.sendParticles(ParticleTypes.CLOUD, exitPos.x, exitPos.y, exitPos.z, 12, 0.4, 0.4, 0.4, 0.05);
         sl.playSound(null, exitPos.x, exitPos.y, exitPos.z,
                 ModSounds.JUMP_WHOOSH.get(), SoundSource.PLAYERS, 1.0F, 0.85F);
-        player.displayClientMessage(Component.literal("§e[ПРЫЖОК!] §fНажмите §b[ПРОБЕЛ]§f чтобы открыть парашют!"), true);
+        player.displayClientMessage(Component.literal("§e[ПРЫЖОК!] §aПротивогаз (2:00) выдан! §f[ПРОБЕЛ] — парашют"), true);
     }
 
     public static void setParachuteState(ServerPlayer player, boolean deploy) {
@@ -168,17 +201,13 @@ public class DropManager {
     }
 
     public static void setPlayerDropState(ServerPlayer player, int state) {
-        if (state == STATE_NONE) {
-            PLAYER_STATES.remove(player.getUUID());
-        } else {
-            PLAYER_STATES.put(player.getUUID(), state);
-        }
+        if (state == STATE_NONE) PLAYER_STATES.remove(player.getUUID());
+        else PLAYER_STATES.put(player.getUUID(), state);
         ModMessages.sendToTrackingAndSelf(new SyncPlayerDropStateS2CPacket(player.getId(), state), player);
     }
 
     @SubscribeEvent
     public static void onEntityMount(EntityMountEvent event) {
-        // Во время катсцены (APPROACH и CARGO_BAY_INTRO) не даём случайно вылезти через Shift
         if (event.isDismounting()
                 && event.getEntityBeingMounted() instanceof DropPlaneEntity plane
                 && event.getEntityMounting() instanceof ServerPlayer sp) {
@@ -187,7 +216,6 @@ public class DropManager {
             if (plane.getPhase() < DropPlaneEntity.PHASE_DROP_OPEN) {
                 event.setCanceled(true);
             } else if (plane.getPhase() == DropPlaneEntity.PHASE_DROP_OPEN) {
-                // Если игрок нажал Shift после зелёного света — красиво высаживаем его в скайдайвинг!
                 event.setCanceled(true);
                 ejectPlayerFromPlane(sp, plane);
             }
@@ -209,16 +237,12 @@ public class DropManager {
 
         if (state == STATE_SKYDIVING || state == STATE_PARACHUTE) {
             sp.fallDistance = 0.0F;
-
-            // Авто-раскрытие парашюта за 18 блоков до земли (если включено в консоли)
             if (state == STATE_SKYDIVING && PLAYER_AUTO_CHUTE.getOrDefault(uuid, true)) {
                 if (isGroundWithin(sp, 18)) {
                     setParachuteState(sp, true);
                     state = STATE_PARACHUTE;
                 }
             }
-
-            // Приземление в воду или на землю — завершаем высадку
             if (sp.onGround() || sp.isInWater() || sp.onClimbable()) {
                 setPlayerDropState(sp, STATE_NONE);
                 sp.displayClientMessage(Component.literal("§a[ВЫСАДКА ЗАВЕРШЕНА] §fУдачи в бою!"), true);
@@ -236,9 +260,7 @@ public class DropManager {
         for (int i = 1; i <= maxDist; i++) {
             pos.setY(player.blockPosition().getY() - i);
             if (pos.getY() < player.level().getMinBuildHeight()) return false;
-            if (!player.level().getBlockState(pos).isAir()) {
-                return true;
-            }
+            if (!player.level().getBlockState(pos).isAir()) return true;
         }
         return false;
     }

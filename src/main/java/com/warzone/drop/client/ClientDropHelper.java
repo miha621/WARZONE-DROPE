@@ -7,4 +7,12 @@ public class ClientDropHelper {
     public static void openControlScreen(BlockPos origin) {
         Minecraft.getInstance().setScreen(new FlightControlScreen(origin));
     }
+
+    public static void openZoneScreen(BlockPos origin) {
+        Minecraft.getInstance().setScreen(new ZoneControlScreen(origin));
+    }
+
+    public static void openBuyScreen() {
+        Minecraft.getInstance().setScreen(new BuyStationScreen());
+    }
 }

@@ -18,34 +18,33 @@ import net.minecraft.world.level.material.MapColor;
 import java.util.Random;
 
 /**
- * Тактическая панель управления высадкой C-130 (Warzone):
- * - Слева: живой радар-карта мира вокруг вас (ЛКМ = точка старта, ПКМ = точка финиша).
- * - Справа: быстрые пресеты траекторий, длина маршрута, высота полёта, скорость,
- *   выбор участников, авто-парашют и кнопка [СТАРТ ВЫСАДКИ].
+ * Пульт управления высадкой C-130 (Warzone v2.0.0):
+ * - Живой радар мира (ЛКМ = старт, ПКМ = финиш) + пресеты траекторий.
+ * - Выбор режима старта: ПОЛНАЯ КАТСЦЕНА (Погрузка -> Взлёт -> Ракета -> Зелёный газ -> C-130)
+ *   или Быстрый вылет сразу из облаков.
+ * - Таймер погрузки (5..30 сек), высота, скорость, участники, авто-парашют и быстрый переход к Генератору зоны.
  */
 public class FlightControlScreen extends Screen {
-    private static final int MAP_CELLS = 44; // 44x44 сетка сканирования карты
-    private static final int CELL_PX = 4;    // 176x176 пикселей радар
+    private static final int MAP_CELLS = 44;
+    private static final int CELL_PX = 4;
 
     private final BlockPos centerPos;
     private final int[][] radarColors = new int[MAP_CELLS][MAP_CELLS];
 
-    private int mapRadius = 320; // Радиус отображаемой области в блоках
+    private int mapRadius = 320;
     private double startX, startZ;
     private double endX, endZ;
     private int altitudeY = 235;
-    private float speedBpt = 1.4F; // блоков/тик (28 м/с)
+    private float speedBpt = 1.4F;
     private int targetMode = DropManager.TARGET_ALL;
     private boolean autoParachute = true;
+    private boolean fullIntro = true;
+    private int boardingSec = 10;
 
     private int panelLeft, panelTop, panelW, panelH;
     private int mapX, mapY, mapSize;
 
-    private Button altitudeBtn;
-    private Button speedBtn;
-    private Button targetBtn;
-    private Button chuteBtn;
-    private Button radiusBtn;
+    private Button altitudeBtn, speedBtn, targetBtn, chuteBtn, introBtn, boardBtn;
 
     public FlightControlScreen(BlockPos centerPos) {
         super(Component.literal("План высадки — C-130 Warzone"));
@@ -59,96 +58,132 @@ public class FlightControlScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-
-        this.panelW = Math.min(430, this.width - 16);
-        this.panelH = Math.min(256, this.height - 16);
+        this.panelW = Math.min(448, this.width - 14);
+        this.panelH = Math.min(266, this.height - 14);
         this.panelLeft = (this.width - this.panelW) / 2;
         this.panelTop = (this.height - this.panelH) / 2;
 
         this.mapSize = MAP_CELLS * CELL_PX; // 176
-        this.mapX = this.panelLeft + 14;
-        this.mapY = this.panelTop + 34;
+        this.mapX = this.panelLeft + 12;
+        this.mapY = this.panelTop + 32;
 
         scanTerrainRadar();
 
-        int rx = this.mapX + this.mapSize + 14;
-        int rw = this.panelLeft + this.panelW - 14 - rx;
+        int rx = this.mapX + this.mapSize + 12;
+        int rw = this.panelLeft + this.panelW - 12 - rx;
         int halfW = (rw - 4) / 2;
 
-        // Строка 1: Пресеты траектории (С->Ю, З->В)
+        // Пресеты траектории
         this.addRenderableWidget(Button.builder(Component.literal("С -> Ю"), b -> setPreset(0, -1, 0, 1))
-                .bounds(rx, this.panelTop + 34, halfW, 18).build());
+                .bounds(rx, panelTop + 30, halfW, 17).build());
         this.addRenderableWidget(Button.builder(Component.literal("З -> В"), b -> setPreset(-1, 0, 1, 0))
-                .bounds(rx + halfW + 4, this.panelTop + 34, halfW, 18).build());
-
-        // Строка 2: Диагонали + Случайная траектория
+                .bounds(rx + halfW + 4, panelTop + 30, halfW, 17).build());
         this.addRenderableWidget(Button.builder(Component.literal("СЗ -> ЮВ"), b -> setPreset(-1, -1, 1, 1))
-                .bounds(rx, this.panelTop + 56, halfW, 18).build());
+                .bounds(rx, panelTop + 50, halfW, 17).build());
         this.addRenderableWidget(Button.builder(Component.literal("Случайная"), b -> setRandomTrajectory())
-                .bounds(rx + halfW + 4, this.panelTop + 56, halfW, 18).build());
+                .bounds(rx + halfW + 4, panelTop + 50, halfW, 17).build());
 
-        // Строка 3: Масштаб карты / длина траектории
-        this.radiusBtn = this.addRenderableWidget(Button.builder(getRadiusLabel(), b -> {
-            if (mapRadius == 240) mapRadius = 320;
-            else if (mapRadius == 320) mapRadius = 500;
-            else mapRadius = 240;
-            b.setMessage(getRadiusLabel());
-            scanTerrainRadar();
-        }).bounds(rx, this.panelTop + 80, rw, 18).build());
+        // Режим катсцены (Полная с взлётом/ракетой/газом vs Быстрая)
+        this.introBtn = this.addRenderableWidget(Button.builder(getIntroLabel(), b -> {
+            fullIntro = !fullIntro;
+            b.setMessage(getIntroLabel());
+        }).bounds(rx, panelTop + 72, rw, 17).build());
 
-        // Строка 4: Высота полёта (- / знач / +)
-        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> changeAltitude(-15))
-                .bounds(rx, this.panelTop + 102, 22, 18).build());
-        this.altitudeBtn = this.addRenderableWidget(Button.builder(getAltitudeLabel(), b -> {})
-                .bounds(rx + 24, this.panelTop + 102, rw - 48, 18).build());
+        // Таймер погрузки
+        this.boardBtn = this.addRenderableWidget(Button.builder(getBoardLabel(), b -> {
+            boardingSec = boardingSec >= 25 ? 5 : boardingSec + 5;
+            b.setMessage(getBoardLabel());
+        }).bounds(rx, panelTop + 92, rw, 17).build());
+
+        // Высота
+        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> {
+            altitudeY = Mth.clamp(altitudeY - 15, 130, 310);
+            altitudeBtn.setMessage(Component.literal("Высота: Y=" + altitudeY));
+        }).bounds(rx, panelTop + 112, 22, 17).build());
+        this.altitudeBtn = this.addRenderableWidget(Button.builder(Component.literal("Высота: Y=" + altitudeY), b -> {})
+                .bounds(rx + 24, panelTop + 112, rw - 48, 17).build());
         this.altitudeBtn.active = false;
-        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> changeAltitude(15))
-                .bounds(rx + rw - 22, this.panelTop + 102, 22, 18).build());
+        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> {
+            altitudeY = Mth.clamp(altitudeY + 15, 130, 310);
+            altitudeBtn.setMessage(Component.literal("Высота: Y=" + altitudeY));
+        }).bounds(rx + rw - 22, panelTop + 112, 22, 17).build());
 
-        // Строка 5: Скорость самолёта (- / знач / +)
-        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> changeSpeed(-0.2F))
-                .bounds(rx, this.panelTop + 124, 22, 18).build());
-        this.speedBtn = this.addRenderableWidget(Button.builder(getSpeedLabel(), b -> {})
-                .bounds(rx + 24, this.panelTop + 124, rw - 48, 18).build());
+        // Скорость
+        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> {
+            speedBpt = Mth.clamp(Math.round((speedBpt - 0.2F) * 10.0F) / 10.0F, 0.8F, 3.0F);
+            speedBtn.setMessage(Component.literal(String.format("Скорость: %.0f м/с", speedBpt * 20.0F)));
+        }).bounds(rx, panelTop + 132, 22, 17).build());
+        this.speedBtn = this.addRenderableWidget(Button.builder(Component.literal(String.format("Скорость: %.0f м/с", speedBpt * 20.0F)), b -> {})
+                .bounds(rx + 24, panelTop + 132, rw - 48, 17).build());
         this.speedBtn.active = false;
-        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> changeSpeed(0.2F))
-                .bounds(rx + rw - 22, this.panelTop + 124, 22, 18).build());
+        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> {
+            speedBpt = Mth.clamp(Math.round((speedBpt + 0.2F) * 10.0F) / 10.0F, 0.8F, 3.0F);
+            speedBtn.setMessage(Component.literal(String.format("Скорость: %.0f м/с", speedBpt * 20.0F)));
+        }).bounds(rx + rw - 22, panelTop + 132, 22, 17).build());
 
-        // Строка 6: Участники высадки
+        // Участники + Авто-парашют
         this.targetBtn = this.addRenderableWidget(Button.builder(getTargetLabel(), b -> {
             targetMode = (targetMode + 1) % 3;
             b.setMessage(getTargetLabel());
-        }).bounds(rx, this.panelTop + 148, rw, 18).build());
+        }).bounds(rx, panelTop + 152, halfW, 17).build());
 
-        // Строка 7: Авто-парашют
         this.chuteBtn = this.addRenderableWidget(Button.builder(getChuteLabel(), b -> {
             autoParachute = !autoParachute;
             b.setMessage(getChuteLabel());
-        }).bounds(rx, this.panelTop + 170, rw, 18).build());
+        }).bounds(rx + halfW + 4, panelTop + 152, halfW, 17).build());
 
-        // Главная кнопка СТАРТ ВЫСАДКИ + СТОП
+        // Кнопка перехода к настройкам Генератора газовой зоны
+        this.addRenderableWidget(Button.builder(Component.literal("§2☢ Настроить газовую зону"), b ->
+                Minecraft.getInstance().setScreen(new ZoneControlScreen(centerPos)))
+                .bounds(rx, panelTop + 174, rw, 18).build());
+
+        // СТАРТ ВЫСАДКИ
         this.addRenderableWidget(Button.builder(Component.literal("§a▶ СТАРТ ВЫСАДКИ"), b -> {
             ModMessages.sendToServer(new StartDropC2SPacket(
-                    startX, startZ, endX, endZ, altitudeY, speedBpt, targetMode, autoParachute));
+                    startX, startZ, endX, endZ, altitudeY, speedBpt, targetMode, autoParachute, fullIntro, boardingSec));
             this.onClose();
-        }).bounds(rx, this.panelTop + 198, rw, 22).build());
+        }).bounds(rx, panelTop + 198, rw, 22).build());
 
-        this.addRenderableWidget(Button.builder(Component.literal("§c■ Остановить борт"), b -> {
+        // СТОП + Закрыть
+        this.addRenderableWidget(Button.builder(Component.literal("§c■ Стоп"), b -> {
             ModMessages.sendToServer(new StopDropC2SPacket());
             this.onClose();
-        }).bounds(rx, this.panelTop + 224, halfW, 18).build());
-
+        }).bounds(rx, panelTop + 225, halfW, 18).build());
         this.addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> this.onClose())
-                .bounds(rx + halfW + 4, this.panelTop + 224, halfW, 18).build());
+                .bounds(rx + halfW + 4, panelTop + 225, halfW, 18).build());
+
+        // Кнопка масштаба радара под картой
+        this.addRenderableWidget(Button.builder(Component.literal("Радар: " + (mapRadius * 2) + "м"), b -> {
+            mapRadius = (mapRadius == 240) ? 320 : (mapRadius == 320 ? 500 : 240);
+            b.setMessage(Component.literal("Радар: " + (mapRadius * 2) + "м"));
+            scanTerrainRadar();
+        }).bounds(mapX, mapY + mapSize + 28, mapSize, 17).build());
+    }
+
+    private Component getIntroLabel() {
+        return Component.literal(fullIntro ? "Катсцена: §aВзлёт+Ракета+Газ" : "Катсцена: §eСразу самолёт");
+    }
+
+    private Component getBoardLabel() {
+        return Component.literal("Таймер погрузки: §e" + boardingSec + " сек");
+    }
+
+    private Component getTargetLabel() {
+        return switch (targetMode) {
+            case DropManager.TARGET_NEARBY -> Component.literal("Рядом 100м");
+            case DropManager.TARGET_SELF -> Component.literal("Только я");
+            default -> Component.literal("Все игроки");
+        };
+    }
+
+    private Component getChuteLabel() {
+        return Component.literal("Парашют: " + (autoParachute ? "§aАВТО" : "§7РУЧН"));
     }
 
     private void setPreset(double sxDir, double szDir, double exDir, double ezDir) {
         double dist = mapRadius * 0.72;
         double len = Math.hypot(sxDir, szDir);
-        if (len > 0.01) {
-            sxDir /= len; szDir /= len;
-            exDir /= len; ezDir /= len;
-        }
+        if (len > 0.01) { sxDir /= len; szDir /= len; exDir /= len; ezDir /= len; }
         this.startX = centerPos.getX() + sxDir * dist;
         this.startZ = centerPos.getZ() + szDir * dist;
         this.endX = centerPos.getX() + exDir * dist;
@@ -159,75 +194,31 @@ public class FlightControlScreen extends Screen {
         Random r = new Random();
         double angle = r.nextDouble() * Math.PI * 2.0;
         double offset = (r.nextDouble() - 0.5) * mapRadius * 0.45;
-        double dx = Math.cos(angle);
-        double dz = Math.sin(angle);
-        double px = -dz * offset;
-        double pz = dx * offset;
+        double dx = Math.cos(angle), dz = Math.sin(angle);
         double dist = mapRadius * 0.78;
-        this.startX = centerPos.getX() + px - dx * dist;
-        this.startZ = centerPos.getZ() + pz - dz * dist;
-        this.endX = centerPos.getX() + px + dx * dist;
-        this.endZ = centerPos.getZ() + pz + dz * dist;
-    }
-
-    private void changeAltitude(int delta) {
-        this.altitudeY = Mth.clamp(this.altitudeY + delta, 130, 310);
-        this.altitudeBtn.setMessage(getAltitudeLabel());
-    }
-
-    private void changeSpeed(float delta) {
-        this.speedBpt = Mth.clamp(Math.round((this.speedBpt + delta) * 10.0F) / 10.0F, 0.8F, 3.0F);
-        this.speedBtn.setMessage(getSpeedLabel());
-    }
-
-    private Component getRadiusLabel() {
-        return Component.literal("Зона радара: " + (mapRadius * 2) + "x" + (mapRadius * 2));
-    }
-
-    private Component getAltitudeLabel() {
-        return Component.literal("Высота: Y=" + altitudeY);
-    }
-
-    private Component getSpeedLabel() {
-        return Component.literal(String.format("Скорость: %.0f м/с", speedBpt * 20.0F));
-    }
-
-    private Component getTargetLabel() {
-        return switch (targetMode) {
-            case DropManager.TARGET_NEARBY -> Component.literal("Игроки: Рядом (100м)");
-            case DropManager.TARGET_SELF -> Component.literal("Игроки: Только я");
-            default -> Component.literal("Игроки: Все в мире");
-        };
-    }
-
-    private Component getChuteLabel() {
-        return Component.literal("Авто-парашют: " + (autoParachute ? "§aВКЛ" : "§7ВЫКЛ"));
+        this.startX = centerPos.getX() - dz * offset - dx * dist;
+        this.startZ = centerPos.getZ() + dx * offset - dz * dist;
+        this.endX = centerPos.getX() - dz * offset + dx * dist;
+        this.endZ = centerPos.getZ() + dx * offset + dz * dist;
     }
 
     private void scanTerrainRadar() {
         Minecraft mc = Minecraft.getInstance();
         Level level = mc.level;
         double step = (mapRadius * 2.0) / MAP_CELLS;
-
         for (int gz = 0; gz < MAP_CELLS; gz++) {
             for (int gx = 0; gx < MAP_CELLS; gx++) {
                 int wx = (int) (centerPos.getX() - mapRadius + (gx + 0.5) * step);
                 int wz = (int) (centerPos.getZ() - mapRadius + (gz + 0.5) * step);
-
-                int color = 0xFF102018; // Незагруженный сектор — тёмно-зелёный радар
+                int color = 0xFF102018;
                 if (level != null && level.hasChunk(wx >> 4, wz >> 4)) {
                     int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, wx, wz) - 1;
                     BlockPos bp = new BlockPos(wx, Math.max(level.getMinBuildHeight(), y), wz);
-                    MapColor mcCol = level.getBlockState(bp).getMapColor(level, bp);
-                    int rgb = mcCol.col;
+                    int rgb = level.getBlockState(bp).getMapColor(level, bp).col;
                     if (rgb != 0) {
-                        // Придаём карте тактический военный оттенок радара
-                        int r = ((rgb >> 16) & 0xFF);
-                        int g = ((rgb >> 8) & 0xFF);
-                        int b = (rgb & 0xFF);
-                        r = (int) (r * 0.55 + 12);
-                        g = (int) (g * 0.72 + 18);
-                        b = (int) (b * 0.58 + 14);
+                        int r = (int) (((rgb >> 16) & 0xFF) * 0.55 + 12);
+                        int g = (int) (((rgb >> 8) & 0xFF) * 0.72 + 18);
+                        int b = (int) ((rgb & 0xFF) * 0.58 + 14);
                         color = 0xFF000000 | (r << 16) | (g << 8) | b;
                     }
                 }
@@ -239,20 +230,10 @@ public class FlightControlScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (mouseX >= mapX && mouseX <= mapX + mapSize && mouseY >= mapY && mouseY <= mapY + mapSize) {
-            double nx = (mouseX - mapX) / mapSize; // 0..1
-            double nz = (mouseY - mapY) / mapSize;
-            double wx = centerPos.getX() - mapRadius + nx * (mapRadius * 2.0);
-            double wz = centerPos.getZ() - mapRadius + nz * (mapRadius * 2.0);
-
-            if (button == 0) {
-                this.startX = Math.round(wx);
-                this.startZ = Math.round(wz);
-                return true;
-            } else if (button == 1) {
-                this.endX = Math.round(wx);
-                this.endZ = Math.round(wz);
-                return true;
-            }
+            double wx = centerPos.getX() - mapRadius + ((mouseX - mapX) / mapSize) * (mapRadius * 2.0);
+            double wz = centerPos.getZ() - mapRadius + ((mouseY - mapY) / mapSize) * (mapRadius * 2.0);
+            if (button == 0) { startX = Math.round(wx); startZ = Math.round(wz); return true; }
+            if (button == 1) { endX = Math.round(wx); endZ = Math.round(wz); return true; }
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
@@ -260,84 +241,51 @@ public class FlightControlScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         this.renderBackground(g);
-
-        // Корпус тактической консоли
         g.fill(panelLeft, panelTop, panelLeft + panelW, panelTop + panelH, 0xEE0C1214);
         g.renderOutline(panelLeft, panelTop, panelW, panelH, 0xFF42C872);
-        g.fill(panelLeft + 1, panelTop + 1, panelLeft + panelW - 1, panelTop + 24, 0xFF14221C);
+        g.fill(panelLeft + 1, panelTop + 1, panelLeft + panelW - 1, panelTop + 22, 0xFF14221C);
+        g.drawCenteredString(this.font, "§a[WARZONE] §fПУЛЬТ УПРАВЛЕНИЯ ВЫСАДКОЙ C-130", panelLeft + panelW / 2, panelTop + 7, 0xFFFFFF);
 
-        g.drawCenteredString(this.font, "§a[WARZONE] §fПУЛЬТ УПРАВЛЕНИЯ ВЫСАДКОЙ C-130",
-                panelLeft + panelW / 2, panelTop + 8, 0xFFFFFF);
-
-        // Отрисовка тактической карты-радара
         g.fill(mapX - 2, mapY - 2, mapX + mapSize + 2, mapY + mapSize + 2, 0xFF284836);
         for (int gz = 0; gz < MAP_CELLS; gz++) {
             for (int gx = 0; gx < MAP_CELLS; gx++) {
-                int px = mapX + gx * CELL_PX;
-                int py = mapY + gz * CELL_PX;
-                g.fill(px, py, px + CELL_PX, py + CELL_PX, radarColors[gx][gz]);
+                g.fill(mapX + gx * CELL_PX, mapY + gz * CELL_PX, mapX + (gx + 1) * CELL_PX, mapY + (gz + 1) * CELL_PX, radarColors[gx][gz]);
             }
         }
-
-        // Тактическая сетка радара и стороны света
         int gridCol = 0x4442E078;
         for (int i = 1; i < 4; i++) {
             int off = mapSize * i / 4;
             g.fill(mapX + off, mapY, mapX + off + 1, mapY + mapSize, gridCol);
             g.fill(mapX, mapY + off, mapX + mapSize, mapY + off + 1, gridCol);
         }
-        g.drawCenteredString(this.font, "§aС", mapX + mapSize / 2, mapY + 3, 0xFFFFFF);
-        g.drawCenteredString(this.font, "§aЮ", mapX + mapSize / 2, mapY + mapSize - 11, 0xFFFFFF);
-        g.drawString(this.font, "§aЗ", mapX + 4, mapY + mapSize / 2 - 4, 0xFFFFFF);
-        g.drawString(this.font, "§aВ", mapX + mapSize - 10, mapY + mapSize / 2 - 4, 0xFFFFFF);
 
-        // Линия выбранной траектории полёта (пунктир + точки старта/финиша)
-        int sxPx = worldToMapX(startX);
-        int szPx = worldToMapY(startZ);
-        int exPx = worldToMapX(endX);
-        int ezPx = worldToMapY(endZ);
-
-        int steps = 28;
-        for (int i = 0; i <= steps; i++) {
-            float t = (float) i / steps;
+        int sxPx = worldToMapX(startX), szPx = worldToMapY(startZ);
+        int exPx = worldToMapX(endX), ezPx = worldToMapY(endZ);
+        for (int i = 0; i <= 26; i++) {
+            float t = i / 26.0F;
             int lx = (int) Mth.lerp(t, sxPx, exPx);
             int ly = (int) Mth.lerp(t, szPx, ezPx);
-            int dotCol = (i % 2 == 0) ? 0xFFF5D038 : 0xAA42E078;
-            g.fill(lx - 1, ly - 1, lx + 2, ly + 2, dotCol);
+            g.fill(lx - 1, ly - 1, lx + 2, ly + 2, (i % 2 == 0) ? 0xFFF5D038 : 0xAA42E078);
         }
-
-        // Маркер игрока в центре радара
-        int cx = mapX + mapSize / 2;
-        int cy = mapY + mapSize / 2;
-        g.fill(cx - 2, cy - 2, cx + 3, cy + 3, 0xFFFFFFFF);
-
-        // Маркер Старта (зелёный) и Финиша (красный)
+        g.fill(mapX + mapSize / 2 - 2, mapY + mapSize / 2 - 2, mapX + mapSize / 2 + 3, mapY + mapSize / 2 + 3, 0xFFFFFFFF);
         g.fill(sxPx - 3, szPx - 3, sxPx + 4, szPx + 4, 0xFF32F06A);
-        g.drawString(this.font, "§aS", sxPx + 5, szPx - 4, 0xFFFFFF);
         g.fill(exPx - 3, ezPx - 3, exPx + 4, ezPx + 4, 0xFFF04238);
-        g.drawString(this.font, "§cE", exPx + 5, ezPx - 4, 0xFFFFFF);
 
-        // Подсказки под радаром
         double routeLen = Math.hypot(endX - startX, endZ - startZ);
-        g.drawString(this.font, "§aЛКМ§7 — Старт  |  §cПКМ§7 — Финиш", mapX, mapY + mapSize + 6, 0xFFFFFF);
-        g.drawString(this.font, String.format("§7Длина маршрута: §e%.0f бл. §7(~%.0fс)",
-                routeLen, routeLen / Math.max(1.0, speedBpt * 20.0)), mapX, mapY + mapSize + 18, 0xFFFFFF);
+        g.drawString(this.font, "§aЛКМ§7-Старт | §cПКМ§7-Финиш", mapX, mapY + mapSize + 5, 0xFFFFFF);
+        g.drawString(this.font, String.format("§7Маршрут: §e%.0fм (~%.0fс)", routeLen, routeLen / Math.max(1.0, speedBpt * 20.0)), mapX, mapY + mapSize + 16, 0xFFFFFF);
 
         super.render(g, mouseX, mouseY, partialTick);
     }
 
     private int worldToMapX(double wx) {
-        double norm = (wx - (centerPos.getX() - mapRadius)) / (mapRadius * 2.0);
-        return mapX + (int) (Mth.clamp(norm, 0.02, 0.98) * mapSize);
+        return mapX + (int) (Mth.clamp((wx - (centerPos.getX() - mapRadius)) / (mapRadius * 2.0), 0.02, 0.98) * mapSize);
     }
 
     private int worldToMapY(double wz) {
-        double norm = (wz - (centerPos.getZ() - mapRadius)) / (mapRadius * 2.0);
-        return mapY + (int) (Mth.clamp(norm, 0.02, 0.98) * mapSize);
+        return mapY + (int) (Mth.clamp((wz - (centerPos.getZ() - mapRadius)) / (mapRadius * 2.0), 0.02, 0.98) * mapSize);
     }
 
     @Override
-    public boolean isPauseScreen() {
-        return false;
-    }
+    public boolean isPauseScreen() { return false; }
 }

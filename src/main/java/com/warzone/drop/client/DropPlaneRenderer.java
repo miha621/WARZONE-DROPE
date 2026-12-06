@@ -71,7 +71,9 @@ public class DropPlaneRenderer extends EntityRenderer<DropPlaneEntity> {
         // Выравниваем локальную ось +Z модели строго вдоль направления полёта самолёта
         poseStack.mulPose(Axis.YP.rotationDegrees(-yaw));
         // Лёгкое покачивание крыльями в полёте
-        poseStack.mulPose(Axis.ZP.rotationDegrees(Mth.sin(time * 0.06F) * 1.1F));
+        poseStack.mulPose(Axis.XP.rotationDegrees(entity.getPitchDeg()));
+        float roll = (entity.getPhase() == DropPlaneEntity.PHASE_BOARDING) ? 0.0F : Mth.sin(time * 0.06F) * 1.1F;
+        poseStack.mulPose(Axis.ZP.rotationDegrees(roll));
 
         VertexConsumer vc = buffer.getBuffer(RenderType.entityCutoutNoCull(PLANE_TEXTURE));
         int light = Math.max(packedLight, LightTexture.pack(10, 14));

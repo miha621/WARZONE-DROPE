@@ -14,6 +14,12 @@ public class ModBlocks {
     public static final RegistryObject<Block> DROP_CONSOLE =
             BLOCKS.register("drop_console", DropConsoleBlock::new);
 
+    public static final RegistryObject<Block> ZONE_GENERATOR =
+            BLOCKS.register("zone_generator", ZoneGeneratorBlock::new);
+
+    public static final RegistryObject<Block> BUY_STATION =
+            BLOCKS.register("buy_station", BuyStationBlock::new);
+
     public static void register(IEventBus bus) {
         BLOCKS.register(bus);
     }

@@ -33,9 +33,18 @@ public class WarzoneDropMod {
     private void addCreative(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS || event.getTabKey() == CreativeModeTabs.REDSTONE_BLOCKS) {
             event.accept(ModItems.DROP_CONSOLE_ITEM);
+            event.accept(ModItems.ZONE_GENERATOR_ITEM);
+            event.accept(ModItems.BUY_STATION_ITEM);
         }
-        if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES || event.getTabKey() == CreativeModeTabs.COMBAT) {
+        if (event.getTabKey() == CreativeModeTabs.COMBAT || event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             event.accept(ModItems.DROP_TABLET);
+            event.accept(ModItems.GAS_MASK);
+            event.accept(ModItems.GAS_FILTER);
+            event.accept(ModItems.ARMOR_PLATE);
+            event.accept(ModItems.UAV_TABLET);
+            event.accept(ModItems.LOADOUT_MARKER);
+            event.accept(ModItems.SELF_REVIVE);
+            event.accept(ModItems.WARZONE_CASH);
         }
     }
 }

@@ -12,9 +12,12 @@ public class StartDropC2SPacket {
     private final float speed;
     private final int targetMode;
     private final boolean autoParachute;
+    private final boolean fullIntroSequence;
+    private final int boardingSeconds;
 
     public StartDropC2SPacket(double startX, double startZ, double endX, double endZ,
-                              double altitudeY, float speed, int targetMode, boolean autoParachute) {
+                              double altitudeY, float speed, int targetMode, boolean autoParachute,
+                              boolean fullIntroSequence, int boardingSeconds) {
         this.startX = startX;
         this.startZ = startZ;
         this.endX = endX;
@@ -23,6 +26,8 @@ public class StartDropC2SPacket {
         this.speed = speed;
         this.targetMode = targetMode;
         this.autoParachute = autoParachute;
+        this.fullIntroSequence = fullIntroSequence;
+        this.boardingSeconds = boardingSeconds;
     }
 
     public StartDropC2SPacket(FriendlyByteBuf buf) {
@@ -34,22 +39,27 @@ public class StartDropC2SPacket {
         this.speed = buf.readFloat();
         this.targetMode = buf.readInt();
         this.autoParachute = buf.readBoolean();
+        this.fullIntroSequence = buf.readBoolean();
+        this.boardingSeconds = buf.readInt();
     }
 
     public void toBytes(FriendlyByteBuf buf) {
-        buf.writeDouble(this.startX);
-        buf.writeDouble(this.startZ);
-        buf.writeDouble(this.endX);
-        buf.writeDouble(this.endZ);
-        buf.writeDouble(this.altitudeY);
-        buf.writeFloat(this.speed);
-        buf.writeInt(this.targetMode);
-        buf.writeBoolean(this.autoParachute);
+        buf.writeDouble(startX);
+        buf.writeDouble(startZ);
+        buf.writeDouble(endX);
+        buf.writeDouble(endZ);
+        buf.writeDouble(altitudeY);
+        buf.writeFloat(speed);
+        buf.writeInt(targetMode);
+        buf.writeBoolean(autoParachute);
+        buf.writeBoolean(fullIntroSequence);
+        buf.writeInt(boardingSeconds);
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
         ServerPlayer sp = ctx.get().getSender();
         if (sp == null) return;
-        DropManager.startDropSequence(sp, startX, startZ, endX, endZ, altitudeY, speed, targetMode, autoParachute);
+        DropManager.startDropSequence(sp, startX, startZ, endX, endZ, altitudeY, speed,
+                targetMode, autoParachute, fullIntroSequence, boardingSeconds);
     }
 }

@@ -12,14 +12,12 @@ public class ModMessages {
     private static SimpleChannel INSTANCE;
     private static int packetId = 0;
 
-    private static int id() {
-        return packetId++;
-    }
+    private static int id() { return packetId++; }
 
     public static void register() {
         SimpleChannel net = NetworkRegistry.ChannelBuilder
                 .named(new ResourceLocation(WarzoneDropMod.MOD_ID, "messages"))
-                .networkProtocolVersion(() -> "1.0")
+                .networkProtocolVersion(() -> "2.0")
                 .clientAcceptedVersions(s -> true)
                 .serverAcceptedVersions(s -> true)
                 .simpleChannel();
@@ -27,34 +25,30 @@ public class ModMessages {
         INSTANCE = net;
 
         net.messageBuilder(StartDropC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
-                .decoder(StartDropC2SPacket::new)
-                .encoder(StartDropC2SPacket::toBytes)
-                .consumerMainThread(StartDropC2SPacket::handle)
-                .add();
-
+                .decoder(StartDropC2SPacket::new).encoder(StartDropC2SPacket::toBytes).consumerMainThread(StartDropC2SPacket::handle).add();
         net.messageBuilder(StopDropC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
-                .decoder(StopDropC2SPacket::new)
-                .encoder(StopDropC2SPacket::toBytes)
-                .consumerMainThread(StopDropC2SPacket::handle)
-                .add();
-
+                .decoder(StopDropC2SPacket::new).encoder(StopDropC2SPacket::toBytes).consumerMainThread(StopDropC2SPacket::handle).add();
         net.messageBuilder(JumpFromPlaneC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
-                .decoder(JumpFromPlaneC2SPacket::new)
-                .encoder(JumpFromPlaneC2SPacket::toBytes)
-                .consumerMainThread(JumpFromPlaneC2SPacket::handle)
-                .add();
-
+                .decoder(JumpFromPlaneC2SPacket::new).encoder(JumpFromPlaneC2SPacket::toBytes).consumerMainThread(JumpFromPlaneC2SPacket::handle).add();
         net.messageBuilder(ParachuteActionC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
-                .decoder(ParachuteActionC2SPacket::new)
-                .encoder(ParachuteActionC2SPacket::toBytes)
-                .consumerMainThread(ParachuteActionC2SPacket::handle)
-                .add();
+                .decoder(ParachuteActionC2SPacket::new).encoder(ParachuteActionC2SPacket::toBytes).consumerMainThread(ParachuteActionC2SPacket::handle).add();
+        net.messageBuilder(ConfigureZoneC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
+                .decoder(ConfigureZoneC2SPacket::new).encoder(ConfigureZoneC2SPacket::toBytes).consumerMainThread(ConfigureZoneC2SPacket::handle).add();
+        net.messageBuilder(BuyItemC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
+                .decoder(BuyItemC2SPacket::new).encoder(BuyItemC2SPacket::toBytes).consumerMainThread(BuyItemC2SPacket::handle).add();
+        net.messageBuilder(PlacePingC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
+                .decoder(PlacePingC2SPacket::new).encoder(PlacePingC2SPacket::toBytes).consumerMainThread(PlacePingC2SPacket::handle).add();
 
         net.messageBuilder(SyncPlayerDropStateS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
-                .decoder(SyncPlayerDropStateS2CPacket::new)
-                .encoder(SyncPlayerDropStateS2CPacket::toBytes)
-                .consumerMainThread(SyncPlayerDropStateS2CPacket::handle)
-                .add();
+                .decoder(SyncPlayerDropStateS2CPacket::new).encoder(SyncPlayerDropStateS2CPacket::toBytes).consumerMainThread(SyncPlayerDropStateS2CPacket::handle).add();
+        net.messageBuilder(SyncGasZoneS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(SyncGasZoneS2CPacket::new).encoder(SyncGasZoneS2CPacket::toBytes).consumerMainThread(SyncGasZoneS2CPacket::handle).add();
+        net.messageBuilder(SyncPlayerWarzoneHudS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(SyncPlayerWarzoneHudS2CPacket::new).encoder(SyncPlayerWarzoneHudS2CPacket::toBytes).consumerMainThread(SyncPlayerWarzoneHudS2CPacket::handle).add();
+        net.messageBuilder(SyncUavContactsS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(SyncUavContactsS2CPacket::new).encoder(SyncUavContactsS2CPacket::toBytes).consumerMainThread(SyncUavContactsS2CPacket::handle).add();
+        net.messageBuilder(SyncPingS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(SyncPingS2CPacket::new).encoder(SyncPingS2CPacket::toBytes).consumerMainThread(SyncPingS2CPacket::handle).add();
     }
 
     public static <MSG> void sendToServer(MSG msg) {

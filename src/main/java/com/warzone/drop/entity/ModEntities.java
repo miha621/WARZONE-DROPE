@@ -16,9 +16,25 @@ public class ModEntities {
             ENTITY_TYPES.register("drop_plane", () ->
                     EntityType.Builder.<DropPlaneEntity>of(DropPlaneEntity::new, MobCategory.MISC)
                             .sized(5.5F, 3.8F)
-                            .clientTrackingRange(32)
+                            .clientTrackingRange(36)
                             .updateInterval(1)
                             .build("drop_plane"));
+
+    public static final RegistryObject<EntityType<GasMissileEntity>> GAS_MISSILE =
+            ENTITY_TYPES.register("gas_missile", () ->
+                    EntityType.Builder.<GasMissileEntity>of(GasMissileEntity::new, MobCategory.MISC)
+                            .sized(2.2F, 6.0F)
+                            .clientTrackingRange(36)
+                            .updateInterval(1)
+                            .build("gas_missile"));
+
+    public static final RegistryObject<EntityType<LoadoutCrateEntity>> LOADOUT_CRATE =
+            ENTITY_TYPES.register("loadout_crate", () ->
+                    EntityType.Builder.<LoadoutCrateEntity>of(LoadoutCrateEntity::new, MobCategory.MISC)
+                            .sized(1.4F, 1.3F)
+                            .clientTrackingRange(24)
+                            .updateInterval(2)
+                            .build("loadout_crate"));
 
     public static final RegistryObject<EntityType<CutsceneCameraEntity>> CUTSCENE_CAMERA =
             ENTITY_TYPES.register("cutscene_camera", () ->
