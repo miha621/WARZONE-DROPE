@@ -93,8 +93,8 @@
     "subtitle": "subtitle.warzonedrop.missile_launch",
     "sounds": [
       {
-        "name": "minecraft:entity.firework_rocket.launch",
-        "type": "event"
+        "name": "warzonedrop:missile_launch_roar",
+        "stream": false
       }
     ]
   },
@@ -102,8 +102,8 @@
     "subtitle": "subtitle.warzonedrop.missile_explode",
     "sounds": [
       {
-        "name": "minecraft:entity.generic.explode",
-        "type": "event"
+        "name": "warzonedrop:missile_explosion",
+        "stream": false
       }
     ]
   },
