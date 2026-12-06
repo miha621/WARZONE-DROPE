@@ -1,0 +1,282 @@
+package com.warzone.drop.client;
+
+import com.warzone.drop.data.DropManager;
+import com.warzone.drop.data.WarzonePlayerData;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+public class ClientDropState {
+    public static class TacticalPing {
+        public final String owner;
+        public final double x, y, z;
+        public int ticksLeft;
+        public TacticalPing(String owner, double x, double y, double z, int ticksLeft) {
+            this.owner = owner; this.x = x; this.y = y; this.z = z; this.ticksLeft = ticksLeft;
+        }
+    }
+
+    public static class UavContact {
+        public final float relX, relZ;
+        public final boolean isPlayer;
+        public UavContact(float relX, float relZ, boolean isPlayer) {
+            this.relX = relX; this.relZ = relZ; this.isPlayer = isPlayer;
+        }
+    }
+
+    private static final Map<Integer, Integer> PLAYER_STATES = new HashMap<>();
+
+    // Команды, жизни, киллы и наблюдатели
+    public static int maxTeamSize = 4;
+    public static int maxLivesPerPlayer = 5;
+    public static boolean matchActive = false;
+    public static final Map<UUID, Integer> PLAYER_TEAMS = new HashMap<>();
+    public static final Map<UUID, String> PLAYER_NAMES = new HashMap<>();
+    public static final Map<UUID, Integer> PLAYER_LIVES = new HashMap<>();
+    public static final Map<UUID, Integer> PLAYER_KILLS = new HashMap<>();
+    public static final Set<UUID> ELIMINATED_SPECTATORS = new HashSet<>();
+
+    // Плавное состояние газовой зоны (с флагом полной остановки zoneFinished!)
+    public static boolean zoneActive = false;
+    public static double zoneCenterX = 0.0;
+    public static double zoneCenterZ = 0.0;
+    public static float prevZoneRadius = 260.0F;
+    public static float zoneCurrentRadius = 260.0F;
+    public static float zoneStartRadius = 260.0F;
+    public static float zoneTargetRadius = 180.0F;
+    public static int zoneStage = 1;
+    public static int zoneTotalStages = 4;
+    public static boolean zoneShrinking = false;
+    public static boolean zoneFinished = false;
+    public static int zoneTimerTicks = 0;
+    public static int zoneMaxTicks = 1;
+    public static float zoneBaseDamage = 1.0F;
+
+    public static final int GAS_MASK_ANIM_MAX = 14;
+    public static int gasMaskAnimTicks = 0;
+    public static boolean gasMaskPuttingOn = true;
+
+    public static int localArmorPoints = 0;
+    public static int localUavTicks = 0;
+    public static final List<UavContact> UAV_CONTACTS = new ArrayList<>();
+    public static final List<TacticalPing> ACTIVE_PINGS = new ArrayList<>();
+
+    private static final Set<Integer> DOWNED_PLAYERS = new HashSet<>();
+    private static final Set<Integer> SELF_REVIVING_PLAYERS = new HashSet<>();
+    public static boolean localDowned = false;
+    public static int localBleedoutTicks = 0;
+    public static int localReviveTicks = 0;
+    public static boolean localSelfReviving = false;
+    public static boolean localBeingRevivedByAlly = false;
+
+    public static boolean revivingAllyActive = false;
+    public static String revivingAllyName = "";
+    public static int revivingAllyTicks = 0;
+
+    public static void setPlayerState(int playerId, int state) {
+        if (state == DropManager.STATE_NONE) PLAYER_STATES.remove(playerId);
+        else PLAYER_STATES.put(playerId, state);
+    }
+
+    public static int getPlayerState(int playerId) { return PLAYER_STATES.getOrDefault(playerId, DropManager.STATE_NONE); }
+
+    public static int getLocalState() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player == null ? DropManager.STATE_NONE : getPlayerState(mc.player.getId());
+    }
+
+    public static void updateTeams(int maxSize, int maxLives, boolean active,
+                                   Map<UUID, Integer> teams, Map<UUID, String> names,
+                                   Map<UUID, Integer> lives, Map<UUID, Integer> kills, Set<UUID> spectators) {
+        maxTeamSize = maxSize;
+        maxLivesPerPlayer = maxLives;
+        matchActive = active;
+        PLAYER_TEAMS.clear(); PLAYER_TEAMS.putAll(teams);
+        PLAYER_NAMES.clear(); PLAYER_NAMES.putAll(names);
+        PLAYER_LIVES.clear(); PLAYER_LIVES.putAll(lives);
+        PLAYER_KILLS.clear(); PLAYER_KILLS.putAll(kills);
+        ELIMINATED_SPECTATORS.clear(); ELIMINATED_SPECTATORS.addAll(spectators);
+    }
+
+    public static int getPlayerTeam(UUID uuid) { return PLAYER_TEAMS.getOrDefault(uuid, 0); }
+    public static int getPlayerLives(UUID uuid) { return PLAYER_LIVES.getOrDefault(uuid, maxLivesPerPlayer); }
+    public static int getPlayerKills(UUID uuid) { return PLAYER_KILLS.getOrDefault(uuid, 0); }
+    public static boolean isEliminatedSpectator(UUID uuid) { return ELIMINATED_SPECTATORS.contains(uuid); }
+
+    public static boolean isTeammateOfLocal(Player other) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || other == null) return false;
+        if (mc.player.getUUID().equals(other.getUUID())) return true;
+        int myT = getPlayerTeam(mc.player.getUUID());
+        int otherT = getPlayerTeam(other.getUUID());
+        return myT > 0 && myT == otherT;
+    }
+
+    public static boolean canLocalRevivePlayer(Player other) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || other == null || mc.player.getUUID().equals(other.getUUID())) return false;
+        int myT = getPlayerTeam(mc.player.getUUID());
+        int otherT = getPlayerTeam(other.getUUID());
+        if (myT > 0 || otherT > 0) return myT > 0 && myT == otherT;
+        return true;
+    }
+
+    public static void updateGasZone(boolean active, double cx, double cz,
+                                     float curR, float startR, float tgtR,
+                                     int stage, int totalStages, boolean shrinking, boolean finished,
+                                     int timerTicks, int maxTicks, float baseDamage) {
+        boolean firstActivation = !zoneActive && active;
+        zoneActive = active;
+        zoneCenterX = cx;
+        zoneCenterZ = cz;
+        zoneStartRadius = startR;
+        zoneTargetRadius = tgtR;
+        zoneStage = stage;
+        zoneTotalStages = totalStages;
+        zoneShrinking = shrinking;
+        zoneFinished = finished;
+        zoneTimerTicks = timerTicks;
+        zoneMaxTicks = Math.max(1, maxTicks);
+        zoneBaseDamage = baseDamage;
+
+        if (finished) {
+            zoneCurrentRadius = curR;
+            prevZoneRadius = curR;
+        } else if (firstActivation || Math.abs(zoneCurrentRadius - curR) > 8.0F) {
+            zoneCurrentRadius = curR;
+            prevZoneRadius = curR;
+        } else {
+            zoneCurrentRadius = Mth.lerp(0.35F, zoneCurrentRadius, curR);
+        }
+    }
+
+    public static float getInterpolatedZoneRadius(float partialTick) {
+        if (zoneFinished) return zoneCurrentRadius;
+        return Mth.lerp(partialTick, prevZoneRadius, zoneCurrentRadius);
+    }
+
+    public static void triggerGasMaskAnim(boolean puttingOn) {
+        gasMaskPuttingOn = puttingOn;
+        gasMaskAnimTicks = GAS_MASK_ANIM_MAX;
+    }
+
+    public static void updateDownedState(int playerId, boolean downed, int bleedoutTicks,
+                                         int reviveTicks, boolean selfReviving, boolean beingRevivedByAlly) {
+        if (downed) DOWNED_PLAYERS.add(playerId);
+        else DOWNED_PLAYERS.remove(playerId);
+
+        if (downed && selfReviving) SELF_REVIVING_PLAYERS.add(playerId);
+        else SELF_REVIVING_PLAYERS.remove(playerId);
+
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null) {
+            Entity e = mc.level.getEntity(playerId);
+            if (e instanceof Player p) {
+                boolean old = p.getPersistentData().getBoolean(WarzonePlayerData.DOWNED_KEY);
+                p.getPersistentData().putBoolean(WarzonePlayerData.DOWNED_KEY, downed);
+                if (old != downed) p.refreshDimensions();
+            }
+        }
+        if (mc.player != null && mc.player.getId() == playerId) {
+            localDowned = downed;
+            localBleedoutTicks = bleedoutTicks;
+            localReviveTicks = reviveTicks;
+            localSelfReviving = selfReviving;
+            localBeingRevivedByAlly = beingRevivedByAlly;
+        }
+    }
+
+    public static void updateRevivingAllyHud(boolean active, String targetName, int ticks) {
+        revivingAllyActive = active;
+        revivingAllyName = targetName;
+        revivingAllyTicks = ticks;
+    }
+
+    public static boolean isPlayerDowned(int playerId) { return DOWNED_PLAYERS.contains(playerId); }
+    public static boolean isPlayerSelfReviving(int playerId) { return SELF_REVIVING_PLAYERS.contains(playerId); }
+
+    public static void updatePlayerWarzoneHud(int armorPoints, int uavTicks) {
+        localArmorPoints = armorPoints;
+        localUavTicks = uavTicks;
+        if (uavTicks <= 0) UAV_CONTACTS.clear();
+    }
+
+    public static void updateUavContacts(List<Float> relX, List<Float> relZ, List<Boolean> isPlayer) {
+        UAV_CONTACTS.clear();
+        for (int i = 0; i < relX.size(); i++) UAV_CONTACTS.add(new UavContact(relX.get(i), relZ.get(i), isPlayer.get(i)));
+    }
+
+    public static void addPing(String owner, double x, double y, double z) {
+        ACTIVE_PINGS.removeIf(p -> p.owner.equals(owner));
+        ACTIVE_PINGS.add(new TacticalPing(owner, x, y, z, 320));
+    }
+
+    public static void tickClient() {
+        if (localUavTicks > 0) localUavTicks--;
+        if (gasMaskAnimTicks > 0) gasMaskAnimTicks--;
+
+        prevZoneRadius = zoneCurrentRadius;
+        if (zoneActive && !zoneFinished) {
+            if (zoneTimerTicks > 0) zoneTimerTicks--;
+            if (zoneShrinking && zoneMaxTicks > 0) {
+                float step = (zoneStartRadius - zoneTargetRadius) / (float) zoneMaxTicks;
+                zoneCurrentRadius = Math.max(zoneTargetRadius, zoneCurrentRadius - Math.max(0.0F, step));
+            }
+        }
+
+        if (localDowned) {
+            if (localSelfReviving || localBeingRevivedByAlly) {
+                localReviveTicks = Math.min(WarzonePlayerData.SELF_REVIVE_NEEDED_TICKS, localReviveTicks + 1);
+            } else if (localBleedoutTicks > 0) {
+                localBleedoutTicks--;
+            }
+        }
+
+        if (revivingAllyActive) {
+            revivingAllyTicks = Math.min(WarzonePlayerData.ALLY_REVIVE_NEEDED_TICKS, revivingAllyTicks + 1);
+        }
+
+        Iterator<TacticalPing> it = ACTIVE_PINGS.iterator();
+        while (it.hasNext()) {
+            TacticalPing p = it.next();
+            p.ticksLeft--;
+            if (p.ticksLeft <= 0) it.remove();
+        }
+    }
+
+    public static void reset() {
+        PLAYER_STATES.clear();
+        PLAYER_TEAMS.clear();
+        PLAYER_NAMES.clear();
+        PLAYER_LIVES.clear();
+        PLAYER_KILLS.clear();
+        ELIMINATED_SPECTATORS.clear();
+        matchActive = false;
+        zoneActive = false;
+        zoneFinished = false;
+        gasMaskAnimTicks = 0;
+        localArmorPoints = 0;
+        localUavTicks = 0;
+        UAV_CONTACTS.clear();
+        ACTIVE_PINGS.clear();
+        DOWNED_PLAYERS.clear();
+        SELF_REVIVING_PLAYERS.clear();
+        localDowned = false;
+        localBleedoutTicks = 0;
+        localReviveTicks = 0;
+        localSelfReviving = false;
+        localBeingRevivedByAlly = false;
+        revivingAllyActive = false;
+        revivingAllyTicks = 0;
+    }
+}

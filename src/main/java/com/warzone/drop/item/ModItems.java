@@ -1,0 +1,56 @@
+package com.warzone.drop.item;
+
+import com.warzone.drop.WarzoneDropMod;
+import com.warzone.drop.block.ModBlocks;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Rarity;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
+
+public class ModItems {
+    public static final DeferredRegister<Item> ITEMS =
+            DeferredRegister.create(ForgeRegistries.ITEMS, WarzoneDropMod.MOD_ID);
+
+    public static final RegistryObject<Item> DROP_CONSOLE_ITEM =
+            ITEMS.register("drop_console", () -> new BlockItem(ModBlocks.DROP_CONSOLE.get(),
+                    new Item.Properties().rarity(Rarity.RARE)));
+
+    public static final RegistryObject<Item> ZONE_GENERATOR_ITEM =
+            ITEMS.register("zone_generator", () -> new BlockItem(ModBlocks.ZONE_GENERATOR.get(),
+                    new Item.Properties().rarity(Rarity.RARE)));
+
+    public static final RegistryObject<Item> BUY_STATION_ITEM =
+            ITEMS.register("buy_station", () -> new BlockItem(ModBlocks.BUY_STATION.get(),
+                    new Item.Properties().rarity(Rarity.RARE)));
+
+    public static final RegistryObject<Item> DROP_TABLET =
+            ITEMS.register("drop_tablet", DropTabletItem::new);
+
+    public static final RegistryObject<Item> GAS_MASK =
+            ITEMS.register("gas_mask", GasMaskItem::new);
+
+    public static final RegistryObject<Item> GAS_FILTER =
+            ITEMS.register("gas_filter", GasFilterItem::new);
+
+    public static final RegistryObject<Item> ARMOR_PLATE =
+            ITEMS.register("armor_plate", ArmorPlateItem::new);
+
+    public static final RegistryObject<Item> UAV_TABLET =
+            ITEMS.register("uav_tablet", UavItem::new);
+
+    public static final RegistryObject<Item> LOADOUT_MARKER =
+            ITEMS.register("loadout_marker", LoadoutMarkerItem::new);
+
+    public static final RegistryObject<Item> SELF_REVIVE =
+            ITEMS.register("self_revive", SelfReviveItem::new);
+
+    public static final RegistryObject<Item> WARZONE_CASH =
+            ITEMS.register("warzone_cash", WarzoneCashItem::new);
+
+    public static void register(IEventBus bus) {
+        ITEMS.register(bus);
+    }
+}
