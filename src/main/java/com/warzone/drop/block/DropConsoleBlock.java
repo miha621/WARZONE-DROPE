@@ -7,6 +7,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
@@ -16,21 +17,34 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
 
 /**
- * Классический Пульт управления высадкой (Warzone):
- * Открывает единую панель управления (Высадка C-130, Газовая зона, Команды 1-10 и Старт игры).
+ * 3D Военный компьютер управления высадкой на металлическом столе (Warzone).
  */
 public class DropConsoleBlock extends HorizontalDirectionalBlock {
+    private static final VoxelShape DESK_SHAPE = Shapes.or(
+            Block.box(0.0, 0.0, 0.7, 16.0, 9.8, 15.0),
+            Block.box(1.0, 9.8, 6.0, 15.5, 16.0, 14.5)
+    );
+
     public DropConsoleBlock() {
         super(BlockBehaviour.Properties.of()
                 .mapColor(MapColor.METAL)
                 .strength(3.0F, 6.0F)
                 .sound(SoundType.METAL)
-                .lightLevel(state -> 7));
+                .noOcclusion()
+                .lightLevel(state -> 8));
         this.registerDefaultState(this.stateDefinition.any().setValue(FACING, Direction.NORTH));
+    }
+
+    @Override
+    public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext ctx) {
+        return DESK_SHAPE;
     }
 
     @Override
