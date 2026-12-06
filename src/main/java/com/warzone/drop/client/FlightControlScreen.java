@@ -160,7 +160,7 @@ public class FlightControlScreen extends Screen {
     }
 
     private Component getIntroLabel() {
-        return Component.literal(fullIntro ? "Катсцена: §aВзлёт+Ракета+Газ" : "Катсцена: §eСразу самолёт");
+        return Component.literal(fullIntro ? "Катсцена: §aПогрузка+Бункер+C-130" : "Катсцена: §eСразу самолёт");
     }
 
     private Component getTargetLabel() {

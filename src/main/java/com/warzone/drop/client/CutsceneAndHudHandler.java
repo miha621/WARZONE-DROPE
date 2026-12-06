@@ -229,21 +229,33 @@ public class CutsceneAndHudHandler {
         } else if (phase == DropPlaneEntity.PHASE_MISSILE_CUTSCENE) {
             Entity mEnt = mc.level.getEntity(plane.getMissileEntityId());
             if (mEnt instanceof GasMissileEntity missile) {
-                if (!missile.isExploded()) {
-                    float t = Mth.clamp(missile.clientAgeSmooth / (float) GasMissileEntity.FLIGHT_TICKS, 0.0F, 1.0F);
-                    float st = smoothstep(t);
-                    Vec3 mPos = missile.sampleArc(t);
-                    camPos = mPos.add(Mth.lerp(st, 16.0, 25.0), Mth.lerp(st, 4.0, 15.0), Mth.lerp(st, 15.0, -18.0));
+                float mAge = missile.clientAgeSmooth;
+                if (!missile.isExploded() && mAge < GasMissileEntity.SILO_OPEN_TICKS + 24.0F) {
+                    // КАДР 1: Подземная шахта бункера — бронестворки раздвигаются, ракета вертикально вылетает из бункера!
+                    Vec3 silo = missile.getLaunchPos();
+                    float t = smoothstep(mAge / (GasMissileEntity.SILO_OPEN_TICKS + 24.0F));
+                    camPos = silo.add(Mth.lerp(t, 15.0, 21.0), Mth.lerp(t, 5.8, 15.5), Mth.lerp(t, 15.0, 19.0));
+                    Vec3 mPos = missile.samplePosition(mAge);
+                    double lookY = Math.max(silo.y + 1.8, mPos.y);
+                    lookTarget = new Vec3(Mth.lerp(t, silo.x, mPos.x), lookY, Mth.lerp(t, silo.z, mPos.z));
+                    shake = mAge >= 22.0F ? 0.65F : 0.20F;
+                } else if (!missile.isExploded()) {
+                    // КАДР 2: Высокая баллистическая дуга и пикирование ракеты в настроенный центр зоны!
+                    float t = smoothstep((mAge - (GasMissileEntity.SILO_OPEN_TICKS + 24.0F))
+                            / (float) (GasMissileEntity.IMPACT_TICK - (GasMissileEntity.SILO_OPEN_TICKS + 24.0F)));
+                    Vec3 mPos = missile.samplePosition(mAge);
+                    camPos = mPos.add(Mth.lerp(t, 20.0, 28.0), Mth.lerp(t, 8.0, 18.0), Mth.lerp(t, 16.0, -20.0));
                     lookTarget = mPos;
                     shake = 0.50F;
                 } else {
-                    int post = missile.getAgeTicks() - GasMissileEntity.FLIGHT_TICKS;
+                    // КАДР 3: Взрыв ракеты в центре зоны и мощный выброс зелёного газа!
+                    int post = missile.getAgeTicks() - GasMissileEntity.IMPACT_TICK;
                     if (post <= 2) missileFlashTicks = 14;
                     Vec3 imp = missile.getImpactPos();
                     float st = smoothstep(post / 45.0F);
-                    camPos = imp.add(Mth.lerp(st, 36.0, 56.0), Mth.lerp(st, 22.0, 38.0), Mth.lerp(st, 36.0, 56.0));
+                    camPos = imp.add(Mth.lerp(st, 36.0, 58.0), Mth.lerp(st, 22.0, 40.0), Mth.lerp(st, 36.0, 58.0));
                     lookTarget = imp.add(0.0, 6.0, 0.0);
-                    shake = post < 22 ? 1.8F * (1.0F - post / 22.0F) : 0.18F;
+                    shake = post < 22 ? 1.85F * (1.0F - post / 22.0F) : 0.18F;
                 }
             } else {
                 camPos = plane.localToWorld(14.0, 5.0, 18.0);
@@ -532,8 +544,17 @@ public class CutsceneAndHudHandler {
             g.drawString(mc.font, "§aЭТАП 1: §fВЗЛЁТ ТРАНСПОРТНИКА C-130", 18, yBase, 0xFFFFFF);
             g.drawString(mc.font, "§eФОРСАЖ ДВИГАТЕЛЕЙ — НАБОР ВЫСОТЫ...", 18, yBase + 14, 0xFFFFFF);
         } else if (phase == DropPlaneEntity.PHASE_MISSILE_CUTSCENE) {
-            g.drawString(mc.font, "§c⚠ ВНИМАНИЕ: §fОБНАРУЖЕН ПУСК ГАЗОВОЙ РАКЕТЫ!", 18, yBase, 0xFFFFFF);
-            g.drawString(mc.font, "§aВЫБРОС ЯДОВИТОГО ЗЕЛЁНОГО ГАЗА — ЗОНА АКТИВИРУЕТСЯ!", 18, yBase + 14, 0xFFFFFF);
+            int pTicks = plane.getPhaseTicks();
+            if (pTicks < GasMissileEntity.SILO_OPEN_TICKS + 18) {
+                g.drawString(mc.font, "§c⚠ ШАХТА БУНКЕРА ОТКРЫТА: §fПУСК БАЛЛИСТИЧЕСКОЙ РАКЕТЫ!", 18, yBase, 0xFFFFFF);
+                g.drawString(mc.font, "§eЦЕЛЬ: ЦЕНТР ЗОНЫ ВЫСАДКИ...", 18, yBase + 14, 0xFFFFFF);
+            } else if (pTicks < GasMissileEntity.IMPACT_TICK) {
+                g.drawString(mc.font, "§c⚠ РАКЕТА В ВОЗДУХЕ: §fПРИБЛИЖЕНИЕ К ЦЕНТРУ ЗОНЫ!", 18, yBase, 0xFFFFFF);
+                g.drawString(mc.font, "§eБОРТ C-130 ВЫХОДИТ НА КУРС ВЫСАДКИ...", 18, yBase + 14, 0xFFFFFF);
+            } else {
+                g.drawString(mc.font, "§a☢ ВЗРЫВ В ЦЕНТРЕ ЗОНЫ — ВЫБРОС ЗЕЛЁНОГО ГАЗА!", 18, yBase, 0xFFFFFF);
+                g.drawString(mc.font, "§fПЕРЕКЛЮЧЕНИЕ НА ТРАНСПОРТНИК C-130...", 18, yBase + 14, 0xFFFFFF);
+            }
         } else if (phase == DropPlaneEntity.PHASE_APPROACH || phase == DropPlaneEntity.PHASE_CARGO_BAY_INTRO) {
             g.drawString(mc.font, "§aОПЕРАЦИЯ: §fКОРОЛЕВСКАЯ ВЫСАДКА (WARZONE)", 18, yBase, 0xFFFFFF);
             g.drawString(mc.font, String.format("§7БОРТ: §fC-130  |  §7ВЫСОТА: §e%.0f М  |  §7СКОРОСТЬ: §e%.0f М/С",

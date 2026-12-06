@@ -98,7 +98,7 @@ public class DropManager {
         float rwYaw = (float) Math.toDegrees(Math.atan2(-lookFlat.x, lookFlat.z));
 
         // Сохраняем центр маршрута как центр газовой зоны, если центр зоны ещё не настраивался
-        if (GasZoneManager.cfgCenterX == 0.0 && GasZoneManager.cfgCenterZ == 0.0) {
+        if (!GasZoneManager.hasCustomCenter) {
             GasZoneManager.cfgCenterX = (startX + endX) * 0.5;
             GasZoneManager.cfgCenterZ = (startZ + endZ) * 0.5;
         }

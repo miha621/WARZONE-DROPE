@@ -16,7 +16,16 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.levelgen.Heightmap;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Random;
+import java.util.UUID;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -35,8 +44,11 @@ public class GasZoneManager {
     private static final String SAVED_HELMET_KEY = "wz_saved_helmet";
     private static final String OUT_GAS_TICKS_KEY = "wz_out_of_gas_ticks";
 
+    public static boolean hasCustomCenter = false;
     public static double cfgCenterX = 0.0;
     public static double cfgCenterZ = 0.0;
+    private static final Map<UUID, Integer> RESPAWN_GAS_GRACE = new HashMap<>();
+    private static final Random RESPAWN_RNG = new Random();
     public static float cfgStartRadius = 260.0F;
     public static int cfgTotalStages = 4;
     public static int cfgWaitSeconds = 35;
@@ -63,6 +75,7 @@ public class GasZoneManager {
     public static boolean isActive() { return active; }
 
     public static void updateConfig(double cx, double cz, float startR, int stages, int waitSec, int shrinkSec, float baseDmg) {
+        hasCustomCenter = true;
         cfgCenterX = cx;
         cfgCenterZ = cz;
         // Без верхних потолков — только безопасные минимумы!
@@ -74,8 +87,8 @@ public class GasZoneManager {
     }
 
     public static void startConfiguredZone(ServerLevel level, double fallbackX, double fallbackZ) {
-        double cx = (cfgCenterX == 0.0 && cfgCenterZ == 0.0) ? fallbackX : cfgCenterX;
-        double cz = (cfgCenterX == 0.0 && cfgCenterZ == 0.0) ? fallbackZ : cfgCenterZ;
+        double cx = hasCustomCenter ? cfgCenterX : fallbackX;
+        double cz = hasCustomCenter ? cfgCenterZ : fallbackZ;
         startZone(level, cx, cz, cfgStartRadius, cfgTotalStages, cfgWaitSeconds, cfgShrinkSeconds, cfgBaseDamage);
     }
 
@@ -267,6 +280,12 @@ public class GasZoneManager {
                 continue;
             }
 
+            int grace = RESPAWN_GAS_GRACE.getOrDefault(sp.getUUID(), 0);
+            if (grace > 0) {
+                if (grace == 1) RESPAWN_GAS_GRACE.remove(sp.getUUID());
+                else RESPAWN_GAS_GRACE.put(sp.getUUID(), grace - 1);
+                continue;
+            }
             double dist = Math.hypot(sp.getX() - centerX, sp.getZ() - centerZ);
             if (dist > currentRadius) {
                 sp.getPersistentData().putInt(OUT_GAS_TICKS_KEY, 0);
@@ -336,10 +355,89 @@ public class GasZoneManager {
         }
     }
 
+
+    /**
+     * Безопасное возрождение внутри зоны: при смерти во время активной газовой зоны
+     * игрок гарантированно появляется внутри безопасного круга (а не за его пределами в газе)!
+     */
+    @SubscribeEvent
+    public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (!active || activeLevel == null) return;
+        if (!(event.getEntity() instanceof ServerPlayer sp)) return;
+
+        // Сразу синхронизируем состояние зоны новому клиенту после респавна
+        ModMessages.sendToPlayer(new SyncGasZoneS2CPacket(
+                active, centerX, centerZ, currentRadius, stageStartRadius, stageTargetRadius,
+                currentStage, totalStages, shrinking, stageTimerTicks, stageMaxTicks, baseDamage
+        ), sp);
+
+        // Даём 4 секунды краткой защиты от газа при возрождении
+        RESPAWN_GAS_GRACE.put(sp.getUUID(), 80);
+
+        // Проверяем, оказался ли игрок за зоной (или слишком близко к краю наступающего газа)
+        boolean wrongDim = (sp.level() != activeLevel);
+        double distFromCenter = Math.hypot(sp.getX() - centerX, sp.getZ() - centerZ);
+        double safeMargin = Math.min(14.0, currentRadius * 0.25);
+        boolean outsideSafe = wrongDim || (currentRadius <= 6.0 ? distFromCenter > 4.0 : distFromCenter > (currentRadius - safeMargin));
+
+        if (outsideSafe) {
+            double[] safeCoords = findSafePointInsideZone(activeLevel);
+            double sx = safeCoords[0];
+            double sy = safeCoords[1];
+            double sz = safeCoords[2];
+
+            // Телепортируем сразу и дополнительно подтверждаем на следующем тике сервера
+            sp.teleportTo(activeLevel, sx, sy, sz, sp.getYRot(), sp.getXRot());
+            sp.fallDistance = 0.0F;
+            sp.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 60, 2, false, false, true));
+
+            activeLevel.getServer().execute(() -> {
+                if (sp.isAlive() && active && activeLevel != null) {
+                    double checkDist = Math.hypot(sp.getX() - centerX, sp.getZ() - centerZ);
+                    if (sp.level() != activeLevel || checkDist > Math.max(4.0, currentRadius - 2.0)) {
+                        sp.teleportTo(activeLevel, sx, sy, sz, sp.getYRot(), sp.getXRot());
+                        sp.fallDistance = 0.0F;
+                    }
+                    sp.displayClientMessage(Component.literal("§a[БЕЗОПАСНАЯ ЗОНА] §fВы возродились внутри безопасной зоны!"), true);
+                }
+            });
+        }
+    }
+
+    private static double[] findSafePointInsideZone(ServerLevel level) {
+        double maxSpawnR = currentRadius > 16.0 ? Math.min(currentRadius * 0.55, currentRadius - 12.0) : Math.max(0.0, currentRadius * 0.35);
+
+        for (int attempt = 0; attempt < 10; attempt++) {
+            double angle = RESPAWN_RNG.nextDouble() * Math.PI * 2.0;
+            double r = (attempt == 9) ? 0.0 : RESPAWN_RNG.nextDouble() * maxSpawnR;
+            double tx = centerX + Math.cos(angle) * r;
+            double tz = centerZ + Math.sin(angle) * r;
+
+            int bx = Mth.floor(tx);
+            int bz = Mth.floor(tz);
+            level.getChunk(bx >> 4, bz >> 4);
+            int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+            if (surfaceY <= level.getMinBuildHeight() + 2) continue;
+
+            BlockPos groundPos = new BlockPos(bx, surfaceY - 1, bz);
+            if (level.getBlockState(groundPos).is(Blocks.LAVA) || level.getBlockState(groundPos).is(Blocks.MAGMA_BLOCK)) {
+                continue;
+            }
+            return new double[]{bx + 0.5, surfaceY + 0.25, bz + 0.5};
+        }
+
+        int cx = Mth.floor(centerX);
+        int cz = Mth.floor(centerZ);
+        level.getChunk(cx >> 4, cz >> 4);
+        int cy = Math.max(level.getMinBuildHeight() + 10, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cx, cz));
+        return new double[]{cx + 0.5, cy + 0.5, cz + 0.5};
+    }
+
     @SubscribeEvent
     public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
             tryAutoUnequipGasMask(sp, true);
+            RESPAWN_GAS_GRACE.remove(sp.getUUID());
         }
     }
 }

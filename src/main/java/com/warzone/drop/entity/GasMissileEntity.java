@@ -21,12 +21,17 @@ import net.minecraftforge.network.NetworkHooks;
 import org.joml.Vector3f;
 
 /**
- * 3D баллистическая газовая ракета с идеально плавной траекторией на клиенте и сервере:
- * клиент локально просчитывает кривую с точностью до кадра (partialTick) без сетевых рывков!
+ * 3D баллистическая газовая ракета, вылетающая из подземной шахты военного бункера:
+ * - 0..36 тиков: раздвигаются бронестворки шахты бункера, мигают сирены, из шахты валит пар и огонь зажигания.
+ * - 36..130 тиков: ракета вертикально вырывается из шахты бункера по гладкой кубической кривой Безье
+ *   и пикирует точно в настроенный в Генераторе зоны центр карты!
+ * - 130..175 тиков: взрыв (без разрушения блоков!) в центре зоны, выброс зелёного газа и запуск сужающейся зоны!
  */
 public class GasMissileEntity extends Entity {
-    public static final int FLIGHT_TICKS = 100;
-    public static final int TOTAL_TICKS = 145;
+    public static final int SILO_OPEN_TICKS = 36;    // 1.8 сек открытие створок шахты бункера + зажигание
+    public static final int IMPACT_TICK = 130;       // 6.5 сек: удар в центр настроенной зоны
+    public static final int TOTAL_TICKS = 175;       // 8.75 сек общая длительность катсцены бункера и взрыва
+
     public static final DustParticleOptions TOXIC_GREEN =
             new DustParticleOptions(new Vector3f(0.18F, 0.94F, 0.28F), 3.6F);
     public static final DustParticleOptions TOXIC_YELLOW =
@@ -84,28 +89,68 @@ public class GasMissileEntity extends Entity {
     public int getAgeTicks() { return entityData.get(AGE_TICKS); }
     public boolean isExploded() { return entityData.get(EXPLODED); }
 
-    public Vec3 sampleArc(float t) {
-        // Плавный медленный разгон при старте со стартовой площадки и ускорение при пикировании!
-        float s = Mth.clamp(t, 0.0F, 1.0F);
-        float eased = s * s * (2.4F - 1.4F * s);
-        Vec3 a = getLaunchPos();
-        Vec3 b = getImpactPos();
-        double x = Mth.lerp(eased, a.x, b.x);
-        double z = Mth.lerp(eased, a.z, b.z);
-        double baseY = Mth.lerp(eased, a.y, b.y);
-        double arc = 4.0 * eased * (1.0 - eased) * 118.0;
-        return new Vec3(x, baseY + arc, z);
+    /**
+     * Плавный прогресс открытия бронестворок шахты бункера (0.0 = закрыты, 1.0 = полностью раздвинуты).
+     */
+    public float getDoorOpenProgress(float smoothAge) {
+        float u = Mth.clamp((smoothAge - 2.0F) / 26.0F, 0.0F, 1.0F);
+        return u * u * (3.0F - 2.0F * u);
     }
 
-    public Vec3 sampleVelocity(float t) {
-        Vec3 p0 = sampleArc(Math.max(0.0F, t - 0.012F));
-        Vec3 p1 = sampleArc(Math.min(1.0F, t + 0.012F));
-        return p1.subtract(p0);
+    /**
+     * Непрерывная гладкая траектория: сначала вертикальный подъём из подземной шахты бункера,
+     * затем плавный выход на высокую баллистическую дугу (кубическая кривая Безье) точно в центр зоны!
+     */
+    public Vec3 samplePosition(float smoothAge) {
+        Vec3 launch = getLaunchPos();
+        Vec3 impact = getImpactPos();
+
+        if (smoothAge <= SILO_OPEN_TICKS) {
+            // Внутри шахты бункера: в последние 14 тиков начинает плавно выходить на поверхность
+            float prep = Mth.clamp((smoothAge - 22.0F) / 14.0F, 0.0F, 1.0F);
+            float lift = prep * prep * 2.5F;
+            return new Vec3(launch.x, launch.y - 6.8 + lift, launch.z);
+        }
+
+        float u = Mth.clamp((smoothAge - SILO_OPEN_TICKS) / (float) (IMPACT_TICK - SILO_OPEN_TICKS), 0.0F, 1.0F);
+        // Мягкий разгон при выходе из шахты + ускорение в пикировании
+        float s = u * u * (2.25F - 1.25F * u);
+        float inv = 1.0F - s;
+
+        // 4 контрольные точки кубической кривой Безье:
+        // P0 -> P1 строго вертикальный вектор вверх (вылет ровно из шахты бункера без задевания стенок!)
+        double p0x = launch.x, p0y = launch.y - 4.3, p0z = launch.z;
+        double p1x = launch.x, p1y = launch.y + 102.0, p1z = launch.z;
+        double p2x = Mth.lerp(0.76, launch.x, impact.x);
+        double p2y = Math.max(launch.y, impact.y) + 142.0;
+        double p2z = Mth.lerp(0.76, launch.z, impact.z);
+        double p3x = impact.x, p3y = impact.y, p3z = impact.z;
+
+        double b0 = inv * inv * inv;
+        double b1 = 3.0 * inv * inv * s;
+        double b2 = 3.0 * inv * s * s;
+        double b3 = s * s * s;
+
+        return new Vec3(
+                b0 * p0x + b1 * p1x + b2 * p2x + b3 * p3x,
+                b0 * p0y + b1 * p1y + b2 * p2y + b3 * p3y,
+                b0 * p0z + b1 * p1z + b2 * p2z + b3 * p3z
+        );
+    }
+
+    public Vec3 sampleVelocity(float smoothAge) {
+        if (smoothAge <= SILO_OPEN_TICKS + 1.0F) {
+            return new Vec3(0.0, 1.0, 0.0); // Внутри шахты ракета стоит строго вертикально носом вверх!
+        }
+        Vec3 p0 = samplePosition(Math.max(SILO_OPEN_TICKS, smoothAge - 0.5F));
+        Vec3 p1 = samplePosition(Math.min(IMPACT_TICK, smoothAge + 0.5F));
+        Vec3 v = p1.subtract(p0);
+        return v.lengthSqr() > 0.00001 ? v : new Vec3(0.0, 1.0, 0.0);
     }
 
     @Override
     public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps, boolean teleport) {
-        // Клиент сам идеально плавно вычисляет позицию ракеты по sampleArc(), игнорируем рваный lerpTo
+        // Клиент идеально плавно интерполирует траекторию локально
     }
 
     @Override
@@ -125,15 +170,12 @@ public class GasMissileEntity extends Entity {
                 clientAgeSmooth = Mth.lerp(0.5F, clientAgeSmooth + 1.0F, syncedAge);
             }
             if (!isExploded()) {
-                float t = Mth.clamp(clientAgeSmooth / (float) FLIGHT_TICKS, 0.0F, 1.0F);
-                Vec3 pos = sampleArc(t);
-                Vec3 vel = sampleVelocity(t);
+                Vec3 pos = samplePosition(clientAgeSmooth);
+                Vec3 vel = sampleVelocity(clientAgeSmooth);
                 this.setPosRaw(pos.x, pos.y, pos.z);
-                if (vel.lengthSqr() > 0.0001) {
-                    double horiz = Math.hypot(vel.x, vel.z);
-                    this.setYRot((float) Math.toDegrees(Math.atan2(-vel.x, vel.z)));
-                    this.setXRot((float) -Math.toDegrees(Math.atan2(vel.y, Math.max(0.001, horiz))));
-                }
+                double horiz = Math.hypot(vel.x, vel.z);
+                this.setYRot((float) Math.toDegrees(Math.atan2(-vel.x, vel.z)));
+                this.setXRot((float) -Math.toDegrees(Math.atan2(vel.y, Math.max(0.001, horiz))));
             }
             return;
         }
@@ -142,49 +184,74 @@ public class GasMissileEntity extends Entity {
         int age = getAgeTicks() + 1;
         this.entityData.set(AGE_TICKS, age);
         ServerLevel sl = (ServerLevel) this.level();
+        Vec3 launch = getLaunchPos();
 
-        if (age == 1) {
-            sl.playSound(null, this.getX(), this.getY(), this.getZ(),
-                    ModSounds.MISSILE_LAUNCH.get(), SoundSource.AMBIENT, 3.2F, 0.52F);
+        if (age == 3) {
+            // Звук тяжёлой гидравлики открывающихся створок шахты бункера
+            sl.playSound(null, launch.x, launch.y, launch.z,
+                    ModSounds.RAMP_OPEN.get(), SoundSource.AMBIENT, 3.0F, 0.45F);
+        }
+        if (age == 8 || age == 20 || age == 32) {
+            sl.playSound(null, launch.x, launch.y, launch.z,
+                    ModSounds.RED_BEEP.get(), SoundSource.AMBIENT, 2.5F, 0.65F);
         }
 
-        if (age <= FLIGHT_TICKS) {
-            float t = Mth.clamp(age / (float) FLIGHT_TICKS, 0.0F, 1.0F);
-            Vec3 pos = sampleArc(t);
-            Vec3 vel = sampleVelocity(t);
+        if (age <= SILO_OPEN_TICKS) {
+            Vec3 pos = samplePosition(age);
             this.setPos(pos.x, pos.y, pos.z);
 
-            if (vel.lengthSqr() > 0.0001) {
-                double horiz = Math.hypot(vel.x, vel.z);
-                this.setYRot((float) Math.toDegrees(Math.atan2(-vel.x, vel.z)));
-                this.setXRot((float) -Math.toDegrees(Math.atan2(vel.y, Math.max(0.001, horiz))));
+            // Пар и густой дым зажигания вырываются из открывающейся шахты бункера!
+            sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, launch.x, launch.y + 1.5, launch.z, 6, 1.8, 0.7, 1.8, 0.04);
+            sl.sendParticles(ParticleTypes.CLOUD, launch.x, launch.y + 1.2, launch.z, 5, 2.0, 0.5, 2.0, 0.05);
+            if (age >= 22) {
+                sl.sendParticles(ParticleTypes.FLAME, launch.x, launch.y + 1.2, launch.z, 12, 1.5, 0.6, 1.5, 0.08);
             }
+            if (age == SILO_OPEN_TICKS) {
+                sl.playSound(null, launch.x, launch.y, launch.z,
+                        ModSounds.MISSILE_LAUNCH.get(), SoundSource.AMBIENT, 4.0F, 0.48F);
+            }
+        } else if (age <= IMPACT_TICK) {
+            Vec3 pos = samplePosition(age);
+            Vec3 vel = sampleVelocity(age);
+            this.setPos(pos.x, pos.y, pos.z);
 
-            sl.sendParticles(ParticleTypes.FLAME, pos.x, pos.y, pos.z, 8, 0.45, 0.45, 0.45, 0.06);
-            sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, pos.x, pos.y, pos.z, 5, 0.55, 0.55, 0.55, 0.02);
-            sl.sendParticles(ParticleTypes.LARGE_SMOKE, pos.x, pos.y, pos.z, 4, 0.4, 0.4, 0.4, 0.04);
+            double horiz = Math.hypot(vel.x, vel.z);
+            this.setYRot((float) Math.toDegrees(Math.atan2(-vel.x, vel.z)));
+            this.setXRot((float) -Math.toDegrees(Math.atan2(vel.y, Math.max(0.001, horiz))));
+
+            // Огненный факел и шлейф двигателя ракеты
+            sl.sendParticles(ParticleTypes.FLAME, pos.x, pos.y, pos.z, 9, 0.45, 0.45, 0.45, 0.06);
+            sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, pos.x, pos.y, pos.z, 6, 0.55, 0.55, 0.55, 0.02);
+            sl.sendParticles(ParticleTypes.LARGE_SMOKE, pos.x, pos.y, pos.z, 4, 0.45, 0.45, 0.45, 0.04);
+
+            // Пока ракета вырывается из бункера — из шахты валит дым от реактивной струи
+            if (age < SILO_OPEN_TICKS + 24) {
+                sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, launch.x, launch.y + 1.8, launch.z, 7, 2.6, 0.8, 2.6, 0.06);
+                sl.sendParticles(ParticleTypes.FLAME, launch.x, launch.y + 1.4, launch.z, 8, 1.8, 0.5, 1.8, 0.07);
+            }
 
             if (age % 12 == 0) {
                 sl.playSound(null, pos.x, pos.y, pos.z,
-                        ModSounds.MISSILE_LAUNCH.get(), SoundSource.AMBIENT, 1.8F, 0.72F);
+                        ModSounds.MISSILE_LAUNCH.get(), SoundSource.AMBIENT, 2.2F, 0.72F);
             }
         } else if (!isExploded()) {
+            // ВЗРЫВ РОВНО В НАСТРОЕННОМ ЦЕНТРЕ ГАЗОВОЙ ЗОНЫ (БЕЗ РАЗРУШЕНИЯ БЛОКОВ!)
             this.entityData.set(EXPLODED, true);
             Vec3 imp = getImpactPos();
             this.setPos(imp.x, imp.y, imp.z);
 
             sl.playSound(null, imp.x, imp.y, imp.z,
-                    ModSounds.MISSILE_EXPLODE.get(), SoundSource.AMBIENT, 5.0F, 0.46F);
-            sl.sendParticles(ParticleTypes.EXPLOSION_EMITTER, imp.x, imp.y + 3.0, imp.z, 10, 4.0, 3.0, 4.0, 0.0);
-            sl.sendParticles(ParticleTypes.FLASH, imp.x, imp.y + 5.0, imp.z, 3, 1.0, 1.0, 1.0, 0.0);
+                    ModSounds.MISSILE_EXPLODE.get(), SoundSource.AMBIENT, 5.0F, 0.45F);
+            sl.sendParticles(ParticleTypes.EXPLOSION_EMITTER, imp.x, imp.y + 3.0, imp.z, 12, 4.5, 3.2, 4.5, 0.0);
+            sl.sendParticles(ParticleTypes.FLASH, imp.x, imp.y + 5.5, imp.z, 4, 1.2, 1.2, 1.2, 0.0);
 
-            for (int i = 0; i < 95; i++) {
+            for (int i = 0; i < 110; i++) {
                 double a = this.random.nextDouble() * Math.PI * 2.0;
-                double r = 2.0 + this.random.nextDouble() * 20.0;
-                double h = this.random.nextDouble() * 18.0;
+                double r = 2.0 + this.random.nextDouble() * 22.0;
+                double h = this.random.nextDouble() * 20.0;
                 sl.sendParticles(i % 3 == 0 ? TOXIC_YELLOW : TOXIC_GREEN,
                         imp.x + Math.cos(a) * r, imp.y + h, imp.z + Math.sin(a) * r,
-                        1, 0.8, 0.8, 0.8, 0.02);
+                        1, 0.9, 0.9, 0.9, 0.02);
             }
 
             if (triggerZoneOnImpact) {
@@ -192,14 +259,14 @@ public class GasMissileEntity extends Entity {
             }
         } else {
             Vec3 imp = getImpactPos();
-            int post = age - FLIGHT_TICKS;
-            double ringR = 6.0 + post * 1.45;
-            for (int i = 0; i < 24; i++) {
-                double a = (2.0 * Math.PI * i / 24.0) + post * 0.08;
+            int post = age - IMPACT_TICK;
+            double ringR = 6.0 + post * 1.6;
+            for (int i = 0; i < 26; i++) {
+                double a = (2.0 * Math.PI * i / 26.0) + post * 0.08;
                 double gx = imp.x + Math.cos(a) * ringR;
                 double gz = imp.z + Math.sin(a) * ringR;
-                double gy = imp.y + 1.5 + (i % 4) * 2.4;
-                sl.sendParticles(i % 2 == 0 ? TOXIC_GREEN : TOXIC_YELLOW, gx, gy, gz, 2, 1.2, 1.0, 1.2, 0.01);
+                double gy = imp.y + 1.5 + (i % 4) * 2.5;
+                sl.sendParticles(i % 2 == 0 ? TOXIC_GREEN : TOXIC_YELLOW, gx, gy, gz, 2, 1.3, 1.1, 1.3, 0.01);
             }
             if (post % 8 == 0) {
                 sl.playSound(null, imp.x, imp.y, imp.z,
@@ -212,7 +279,7 @@ public class GasMissileEntity extends Entity {
     }
 
     @Override
-    public boolean shouldRenderAtSqrDistance(double distanceSq) { return distanceSq < 700.0 * 700.0; }
+    public boolean shouldRenderAtSqrDistance(double distanceSq) { return distanceSq < 900.0 * 900.0; }
     @Override
     protected void readAdditionalSaveData(CompoundTag tag) {}
     @Override

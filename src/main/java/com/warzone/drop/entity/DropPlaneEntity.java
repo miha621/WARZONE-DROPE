@@ -1,6 +1,7 @@
 package com.warzone.drop.entity;
 
 import com.warzone.drop.data.DropManager;
+import com.warzone.drop.data.GasZoneManager;
 import com.warzone.drop.sound.ModSounds;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -42,7 +43,7 @@ public class DropPlaneEntity extends Entity {
     public static final int PHASE_FLY_OFF = 6;
 
     public static final int TAKEOFF_DURATION = 90;
-    public static final int MISSILE_DURATION = 145;
+    public static final int MISSILE_DURATION = GasMissileEntity.TOTAL_TICKS;
     public static final int APPROACH_DURATION = 95;
     public static final int CARGO_INTRO_DURATION = 90;
 
@@ -255,11 +256,11 @@ public class DropPlaneEntity extends Entity {
             double climb = t > 0.25F ? Math.pow((t - 0.25F) / 0.75F, 1.55) * 1.65 : 0.0;
             this.setPos(this.getX() + fwd.x * spd, this.getY() + climb, this.getZ() + fwd.z * spd);
         } else if (phase == PHASE_MISSILE_CUTSCENE) {
-            Vec3 start = getStartPos();
-            Vec3 dir = getFlightDirection();
-            double approachDist = (APPROACH_DURATION + CARGO_INTRO_DURATION) * getFlightSpeed();
-            Vec3 hold = start.subtract(dir.scale(approachDist));
-            this.setPos(hold.x, start.y, hold.z);
+            // Держим невидимый/высотный борт с игроками над точкой бункера/удара, чтобы чанки ракеты и бункера 100% были прогружены!
+            Entity mEnt = this.level().getEntity(getMissileEntityId());
+            if (mEnt instanceof GasMissileEntity m) {
+                this.setPos(m.getX(), Math.max(this.entityData.get(START_Y), m.getY() + 65.0), m.getZ());
+            }
         } else {
             Vec3 dir = getFlightDirection();
             float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z));
@@ -318,8 +319,11 @@ public class DropPlaneEntity extends Entity {
                     }
                 }
                 this.entityData.set(RAMP_OPEN, 0.0F);
-                this.entityData.set(PHASE, PHASE_TAKEOFF);
+                // Сразу после окончания погрузки запускаем катсцену пуска ракеты из шахты бункера в центр зоны!
+                spawnGasMissileCutscene(sl);
+                this.entityData.set(PHASE, PHASE_MISSILE_CUTSCENE);
                 this.entityData.set(PHASE_TICKS, 0);
+                this.entityData.set(PITCH_DEG, 0.0F);
             }
         } else if (phase == PHASE_TAKEOFF) {
             float t = Mth.clamp(pTicks / (float) TAKEOFF_DURATION, 0.0F, 1.0F);
@@ -422,19 +426,30 @@ public class DropPlaneEntity extends Entity {
     private void spawnGasMissileCutscene(ServerLevel sl) {
         Vec3 start = getStartPos();
         Vec3 end = getEndPos();
-        double midX = (start.x + end.x) * 0.5;
-        double midZ = (start.z + end.z) * 0.5;
-        double launchX = midX - 95.0;
-        double launchZ = midZ - 55.0;
+        double fallbackX = (start.x + end.x) * 0.5;
+        double fallbackZ = (start.z + end.z) * 0.5;
 
-        int launchY = sl.getHeight(Heightmap.Types.WORLD_SURFACE, (int) launchX, (int) launchZ);
-        int impactY = sl.getHeight(Heightmap.Types.WORLD_SURFACE, (int) midX, (int) midZ);
-        if (launchY < 60) launchY = 72;
-        if (impactY < 60) impactY = 72;
+        // Точка взрыва ракеты = ТОЧНЫЙ центр зоны, настроенный в Генераторе зоны!
+        double impactX = GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterX : fallbackX;
+        double impactZ = GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterZ : fallbackZ;
+
+        // Размещаем шахту бункера в ~115 блоках от центра зоны на поверхности земли
+        Vec3 flightDir = getFlightDirection();
+        double launchX = impactX - flightDir.x * 75.0 - flightDir.z * 88.0;
+        double launchZ = impactZ - flightDir.z * 75.0 + flightDir.x * 88.0;
+
+        // Подгружаем чанки бункера и точки удара для точной высоты поверхности
+        sl.getChunk((int) launchX >> 4, (int) launchZ >> 4);
+        sl.getChunk((int) impactX >> 4, (int) impactZ >> 4);
+
+        int launchY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) launchX, (int) launchZ);
+        int impactY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) impactX, (int) impactZ);
+        if (launchY < sl.getMinBuildHeight() + 10) launchY = 72;
+        if (impactY < sl.getMinBuildHeight() + 10) impactY = 72;
 
         GasMissileEntity missile = ModEntities.GAS_MISSILE.get().create(sl);
         if (missile != null) {
-            missile.configure(new Vec3(launchX, launchY, launchZ), new Vec3(midX, impactY, midZ), true);
+            missile.configure(new Vec3(launchX, launchY, launchZ), new Vec3(impactX, impactY, impactZ), true);
             sl.addFreshEntity(missile);
             this.entityData.set(MISSILE_ENTITY_ID, missile.getId());
         }
