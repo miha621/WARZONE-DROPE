@@ -34,19 +34,33 @@ public class ClientDropState {
         }
     }
 
+    public static class TeamRevealMarker {
+        public final UUID uuid;
+        public final float x, y, z;
+        public final int teamId;
+        public TeamRevealMarker(UUID uuid, float x, float y, float z, int teamId) {
+            this.uuid = uuid; this.x = x; this.y = y; this.z = z; this.teamId = teamId;
+        }
+    }
+
     private static final Map<Integer, Integer> PLAYER_STATES = new HashMap<>();
 
-    // Команды, жизни, киллы и наблюдатели
+    // Команды, жизни, киллы, наблюдатели и подсветка карты
     public static int maxTeamSize = 4;
     public static int maxLivesPerPlayer = 5;
     public static boolean matchActive = false;
+    public static boolean teamRevealEnabled = true;
+    public static int teamRevealIntervalSec = 300;
+    public static int teamRevealTicksLeft = 0;
+    public static final List<TeamRevealMarker> TEAM_REVEAL_MARKERS = new ArrayList<>();
+
     public static final Map<UUID, Integer> PLAYER_TEAMS = new HashMap<>();
     public static final Map<UUID, String> PLAYER_NAMES = new HashMap<>();
     public static final Map<UUID, Integer> PLAYER_LIVES = new HashMap<>();
     public static final Map<UUID, Integer> PLAYER_KILLS = new HashMap<>();
     public static final Set<UUID> ELIMINATED_SPECTATORS = new HashSet<>();
 
-    // Плавное состояние газовой зоны (с флагом полной остановки zoneFinished!)
+    // Плавное состояние газовой зоны
     public static boolean zoneActive = false;
     public static double zoneCenterX = 0.0;
     public static double zoneCenterZ = 0.0;
@@ -96,16 +110,29 @@ public class ClientDropState {
     }
 
     public static void updateTeams(int maxSize, int maxLives, boolean active,
+                                   boolean revealEnabled, int revealIntervalSec,
                                    Map<UUID, Integer> teams, Map<UUID, String> names,
                                    Map<UUID, Integer> lives, Map<UUID, Integer> kills, Set<UUID> spectators) {
         maxTeamSize = maxSize;
         maxLivesPerPlayer = maxLives;
         matchActive = active;
+        teamRevealEnabled = revealEnabled;
+        teamRevealIntervalSec = Math.max(10, revealIntervalSec);
         PLAYER_TEAMS.clear(); PLAYER_TEAMS.putAll(teams);
         PLAYER_NAMES.clear(); PLAYER_NAMES.putAll(names);
         PLAYER_LIVES.clear(); PLAYER_LIVES.putAll(lives);
         PLAYER_KILLS.clear(); PLAYER_KILLS.putAll(kills);
         ELIMINATED_SPECTATORS.clear(); ELIMINATED_SPECTATORS.addAll(spectators);
+    }
+
+    public static void updateTeamReveal(int ticksLeft, List<UUID> uuids, List<Float> xs, List<Float> ys, List<Float> zs, List<Integer> teams) {
+        teamRevealTicksLeft = Math.max(0, ticksLeft);
+        TEAM_REVEAL_MARKERS.clear();
+        if (teamRevealTicksLeft > 0) {
+            for (int i = 0; i < uuids.size(); i++) {
+                TEAM_REVEAL_MARKERS.add(new TeamRevealMarker(uuids.get(i), xs.get(i), ys.get(i), zs.get(i), teams.get(i)));
+            }
+        }
     }
 
     public static int getPlayerTeam(UUID uuid) { return PLAYER_TEAMS.getOrDefault(uuid, 0); }
@@ -225,6 +252,11 @@ public class ClientDropState {
         if (localUavTicks > 0) localUavTicks--;
         if (gasMaskAnimTicks > 0) gasMaskAnimTicks--;
 
+        if (teamRevealTicksLeft > 0) {
+            teamRevealTicksLeft--;
+            if (teamRevealTicksLeft <= 0) TEAM_REVEAL_MARKERS.clear();
+        }
+
         prevZoneRadius = zoneCurrentRadius;
         if (zoneActive && !zoneFinished) {
             if (zoneTimerTicks > 0) zoneTimerTicks--;
@@ -261,6 +293,8 @@ public class ClientDropState {
         PLAYER_LIVES.clear();
         PLAYER_KILLS.clear();
         ELIMINATED_SPECTATORS.clear();
+        TEAM_REVEAL_MARKERS.clear();
+        teamRevealTicksLeft = 0;
         matchActive = false;
         zoneActive = false;
         zoneFinished = false;

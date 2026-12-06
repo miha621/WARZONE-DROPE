@@ -22,6 +22,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
@@ -53,8 +54,14 @@ public class GasZoneManager {
     public static float cfgFinalRadius = 0.0F;
     public static int cfgTotalStages = 4;
     public static int cfgWaitSeconds = 35;
+    public static final int MAX_STAGES = 30;
     public static int cfgShrinkSeconds = 30;
+    public static final int[] cfgStageShrinkSeconds = new int[MAX_STAGES];
     public static float cfgBaseDamage = 1.0F;
+
+    static {
+        Arrays.fill(cfgStageShrinkSeconds, 30);
+    }
 
     private static boolean active = false;
     private static ServerLevel activeLevel = null;
@@ -72,6 +79,7 @@ public class GasZoneManager {
     private static float baseDamage = 1.0F;
     private static int waitTicks = 700;
     private static int shrinkTicks = 600;
+    private static final int[] activeStageShrinkTicks = new int[MAX_STAGES];
     private static int syncCounter = 0;
 
     public static boolean isActive() { return active; }
@@ -80,28 +88,47 @@ public class GasZoneManager {
     public static double getCenterZ() { return centerZ; }
     public static float getCurrentRadius() { return currentRadius; }
 
-    public static void updateConfig(double cx, double cz, float startR, float finalR, int stages, int waitSec, int shrinkSec, float baseDmg) {
+    public static int getStageShrinkSeconds(int stageIdx0) {
+        if (stageIdx0 < 0 || stageIdx0 >= MAX_STAGES) return cfgShrinkSeconds;
+        return Math.max(1, cfgStageShrinkSeconds[stageIdx0]);
+    }
+
+    public static int[] copyStageShrinkSeconds(int stagesCount) {
+        int n = Mth.clamp(stagesCount, 1, MAX_STAGES);
+        int[] out = new int[n];
+        for (int i = 0; i < n; i++) out[i] = getStageShrinkSeconds(i);
+        return out;
+    }
+
+    public static void updateConfig(double cx, double cz, float startR, float finalR, int stages,
+                                    int waitSec, int[] stageShrinkSecs, float baseDmg) {
         hasCustomCenter = true;
         cfgCenterX = cx;
         cfgCenterZ = cz;
-        // Без верхних потолков — только безопасные минимумы!
         cfgStartRadius = Math.max(5.0F, startR);
         cfgFinalRadius = Mth.clamp(finalR, 0.0F, cfgStartRadius);
-        cfgTotalStages = Mth.clamp(stages, 1, 30);
+        cfgTotalStages = Mth.clamp(stages, 1, MAX_STAGES);
         cfgWaitSeconds = Math.max(1, waitSec);
-        cfgShrinkSeconds = Math.max(1, shrinkSec);
+        if (stageShrinkSecs != null && stageShrinkSecs.length > 0) {
+            for (int i = 0; i < MAX_STAGES; i++) {
+                int val = (i < stageShrinkSecs.length) ? stageShrinkSecs[i] : stageShrinkSecs[stageShrinkSecs.length - 1];
+                cfgStageShrinkSeconds[i] = Math.max(1, val);
+            }
+            cfgShrinkSeconds = cfgStageShrinkSeconds[0];
+        }
         cfgBaseDamage = Math.max(0.1F, baseDmg);
     }
 
     public static void startConfiguredZone(ServerLevel level, double fallbackX, double fallbackZ) {
         double cx = hasCustomCenter ? cfgCenterX : fallbackX;
         double cz = hasCustomCenter ? cfgCenterZ : fallbackZ;
-        startZone(level, cx, cz, cfgStartRadius, cfgFinalRadius, cfgTotalStages, cfgWaitSeconds, cfgShrinkSeconds, cfgBaseDamage);
+        startZone(level, cx, cz, cfgStartRadius, cfgFinalRadius, cfgTotalStages, cfgWaitSeconds,
+                copyStageShrinkSeconds(cfgTotalStages), cfgBaseDamage);
     }
 
     public static void startZone(ServerLevel level, double cx, double cz, float startR, float finalR,
-                                 int stages, int waitSec, int shrinkSec, float baseDmg) {
-        updateConfig(cx, cz, startR, finalR, stages, waitSec, shrinkSec, baseDmg);
+                                 int stages, int waitSec, int[] stageShrinkSecs, float baseDmg) {
+        updateConfig(cx, cz, startR, finalR, stages, waitSec, stageShrinkSecs, baseDmg);
 
         active = true;
         zoneFinished = false;
@@ -111,7 +138,10 @@ public class GasZoneManager {
         currentRadius = cfgStartRadius;
         totalStages = cfgTotalStages;
         waitTicks = cfgWaitSeconds * 20;
-        shrinkTicks = cfgShrinkSeconds * 20;
+        for (int i = 0; i < MAX_STAGES; i++) {
+            activeStageShrinkTicks[i] = getStageShrinkSeconds(i) * 20;
+        }
+        shrinkTicks = activeStageShrinkTicks[0];
         baseDamage = cfgBaseDamage;
 
         beginStage(1);
@@ -261,8 +291,10 @@ public class GasZoneManager {
                         broadcastZone(activeLevel);
                     } else {
                         shrinking = true;
-                        stageMaxTicks = shrinkTicks;
-                        stageTimerTicks = shrinkTicks;
+                        int stageIdx = Mth.clamp(currentStage - 1, 0, MAX_STAGES - 1);
+                        int curShrinkTicks = Math.max(20, activeStageShrinkTicks[stageIdx]);
+                        stageMaxTicks = curShrinkTicks;
+                        stageTimerTicks = curShrinkTicks;
                         broadcastZone(activeLevel);
                         for (ServerPlayer sp : activeLevel.players()) {
                             sp.playNotifySound(ModSounds.RED_BEEP.get(), SoundSource.AMBIENT, 0.9F, 0.75F);

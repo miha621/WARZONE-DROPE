@@ -682,44 +682,21 @@ public class CutsceneAndHudHandler {
             }
         }
 
-        // 4. Газовая зона в левом верхнем углу (чисто, без списка тимы)
-        if (ClientDropState.zoneActive) {
-            int bx = 10, by = 10, bw = 158, bh = 52;
-            g.fill(bx, by, bx + bw, by + bh, 0xBB08140C);
-            g.renderOutline(bx, by, bw, bh, ClientDropState.zoneShrinking ? 0xFFE84238 : 0xFF38E868);
-
-            double mult = Math.pow(2.0, Math.min(20, Math.max(0, ClientDropState.zoneStage - 1)));
-            float dmg = (float) (ClientDropState.zoneBaseDamage * mult);
-            int sec = Math.max(0, (ClientDropState.zoneTimerTicks + 19) / 20);
-
-            g.drawString(mc.font, String.format("§a☢ ЗОНА §f%d/%d  §c×%.0f (%.1f)",
-                    ClientDropState.zoneStage, ClientDropState.zoneTotalStages, mult, dmg), bx + 6, by + 5, 0xFFFFFF);
-
-            String timerLine = ClientDropState.zoneFinished
-                    ? String.format("§aЗОНА ОСТАНОВЛЕНА §f(%.0fм)", curR)
-                    : String.format("%s §e%d:%02d", ClientDropState.zoneShrinking ? "§cСУЖЕНИЕ!" : "§aДО СУЖЕНИЯ:", sec / 60, sec % 60);
-            g.drawString(mc.font, timerLine, bx + 6, by + 18, 0xFFFFFF);
-
-            double distToCenter = Math.hypot(player.getX() - ClientDropState.zoneCenterX, player.getZ() - ClientDropState.zoneCenterZ);
-            double distEdge = curR - distToCenter;
-            String edgeTxt = distEdge >= 0
-                    ? String.format("§7До газа: §a%.0fм", distEdge)
-                    : String.format("§cВ ГАЗЕ! До зоны: §e%.0fм", -distEdge);
-            g.drawString(mc.font, edgeTxt, bx + 6, by + 31, 0xFFFFFF);
-            g.drawString(mc.font, "§7[Z] Метка  [F] Поднять  [R] Шприц", bx + 6, by + 42, 0xFFFFFF);
-        }
-
+        // 4. Верхний левый угол теперь полностью чист! (БПЛА остаётся справа вверху при активации)
         if (ClientDropState.localUavTicks > 0) {
             renderUavMinimap(mc, g, player, w - 88, 10, 78);
         }
 
-        // 5. СПИСОК СВОЕЙ КОМАНДЫ В ЛЕВОМ НИЖНЕМ УГЛУ (никнеймы, жизни, статус!)
-        renderTeamRosterBottomLeft(mc, g, player, h);
+        // 5. СПИСОК СВОЕЙ КОМАНДЫ В ЛЕВОМ НИЖНЕМ УГЛУ + ЧУТЬ ВЫШЕ НЕГО ФАЗА ЗОНЫ И ДИСТАНЦИЯ В МЕТРАХ!
+        int rosterTopY = renderTeamRosterBottomLeft(mc, g, player, h);
+        if (ClientDropState.zoneActive) {
+            renderZonePhaseAboveRoster(mc, g, player, curR, rosterTopY);
+        }
 
         // 6. ТАБЛИЧКА КИЛЛОВ СПРАВА ПО ЦЕНТРУ КРАЯ МОНИТОРА!
         renderKillsTableRightCenter(mc, g, player, w, h);
 
-        // 7. 3 СИНИХ СЛОТА БРОНЕПЛАСТИН + МАЛЕНЬКАЯ ЗЕЛЁНАЯ ПОЛОСКА ПРОТИВОГАЗА НАД ИКОНКАМИ БРОНИ!
+        // 7. 3 СИНИХ СЛОТА БРОНЕПЛАСТИН (слева над броней/здоровьем)
         boolean hasVanillaArmor = player.getArmorValue() > 0;
         int platesY = hasVanillaArmor ? (h - 56) : (h - 49);
         if (ClientDropState.localArmorPoints > 0) {
@@ -732,21 +709,14 @@ public class CutsceneAndHudHandler {
             }
         }
 
-        // Маленькая компактная зелёная полоска противогаза строго над иконками брони (слева над хотбаром)
+        // 8. МАЛЕНЬКАЯ ЗЕЛЁНАЯ ПОЛОСКА ПРОТИВОГАЗА ТАМ, ГДЕ ИКОНКИ ГОЛОДА (справа над хотбаром!)
         if (!mask.isEmpty() && !player.isSpectator()) {
             int ticks = GasMaskItem.getFilterTicks(mask);
             float frac = Mth.clamp(ticks / (float) GasMaskItem.MAX_FILTER_TICKS, 0.0F, 1.0F);
-            int barX = w / 2 - 91;
+            int barX = w / 2 + 10; // Точно над полоской иконок голода!
             int barW = 81;
             int barH = 4;
-            int barY;
-            if (ClientDropState.localArmorPoints > 0) {
-                barY = platesY - 7;
-            } else if (hasVanillaArmor) {
-                barY = h - 55;
-            } else {
-                barY = h - 46;
-            }
+            int barY = (player.getAirSupply() < player.getMaxAirSupply()) ? (h - 56) : (h - 47);
 
             g.fill(barX - 1, barY - 1, barX + barW + 1, barY + barH + 1, 0xCC08120B);
             int fillCol = ticks <= 0 ? 0xFFE83838 : (frac < 0.25F ? 0xFFF5A824 : 0xFF38E868);
@@ -754,12 +724,10 @@ public class CutsceneAndHudHandler {
             if (fillW > 0) {
                 g.fill(barX, barY, barX + fillW, barY + barH, fillCol);
             } else {
-                // Красная тонкая метка при сломанном фильтре
                 g.fill(barX, barY, barX + 6, barY + barH, 0xFFE83838);
             }
-            // Маленькое аккуратное время остатка сразу справа от полоски
             String timeTxt = ticks > 0 ? ("§a" + GasMaskItem.formatTime(ticks)) : "§c0:00";
-            g.drawString(mc.font, timeTxt, barX + barW + 3, barY - 2, 0xFFFFFF);
+            g.drawString(mc.font, timeTxt, barX + barW + 4, barY - 2, 0xFFFFFF);
         }
 
         int state = ClientDropState.getLocalState();
@@ -780,9 +748,9 @@ public class CutsceneAndHudHandler {
         }
     }
 
-    private static void renderTeamRosterBottomLeft(Minecraft mc, GuiGraphics g, LocalPlayer local, int h) {
+    private static int renderTeamRosterBottomLeft(Minecraft mc, GuiGraphics g, LocalPlayer local, int h) {
         int myTeam = ClientDropState.getPlayerTeam(local.getUUID());
-        if (myTeam <= 0 && !ClientDropState.matchActive) return;
+        if (myTeam <= 0 && !ClientDropState.matchActive) return h - 10;
 
         List<UUID> members = new ArrayList<>();
         if (myTeam > 0) {
@@ -831,7 +799,7 @@ public class CutsceneAndHudHandler {
             int lives = ClientDropState.getPlayerLives(uid);
             String status;
             if (isSpec) {
-                status = "§7☠ НАБЛ.";
+                status = "§c☠ ГУЛАГ";
             } else if (isDowned) {
                 status = "§c✚ НОК";
             } else {
@@ -844,6 +812,40 @@ public class CutsceneAndHudHandler {
             g.drawString(mc.font, status, bx + boxW - sw - 5, ry, 0xFFFFFF);
             ry += rowH;
         }
+        return by;
+    }
+
+    private static void renderZonePhaseAboveRoster(Minecraft mc, GuiGraphics g, LocalPlayer player, float curR, int rosterTopY) {
+        int bx = 10;
+        int bw = 148;
+        int bh = 36;
+        int by = rosterTopY - bh - 4;
+
+        g.fill(bx, by, bx + bw, by + bh, 0xBB08140C);
+        g.renderOutline(bx, by, bw, bh, ClientDropState.zoneShrinking ? 0xFFE84238 : 0xFF38E868);
+
+        int sec = Math.max(0, (ClientDropState.zoneTimerTicks + 19) / 20);
+        String phaseTitle = String.format("§a☢ ФАЗА §f%d/%d", ClientDropState.zoneStage, ClientDropState.zoneTotalStages);
+        String timerRight = ClientDropState.zoneFinished
+                ? "§aСТОП"
+                : String.format("%s%d:%02d", ClientDropState.zoneShrinking ? "§c" : "§e", sec / 60, sec % 60);
+
+        g.drawString(mc.font, phaseTitle, bx + 5, by + 4, 0xFFFFFF);
+        g.drawString(mc.font, timerRight, bx + bw - mc.font.width(timerRight) - 5, by + 4, 0xFFFFFF);
+
+        double distToCenter = Math.hypot(player.getX() - ClientDropState.zoneCenterX, player.getZ() - ClientDropState.zoneCenterZ);
+        double distEdge = curR - distToCenter;
+        String distLine = distEdge >= 0
+                ? String.format("§7До зоны газа: §a%.0f м", distEdge)
+                : String.format("§cВ ГАЗЕ! До зоны: §e%.0f м", -distEdge);
+        g.drawString(mc.font, distLine, bx + 5, by + 15, 0xFFFFFF);
+
+        double mult = Math.pow(2.0, Math.min(20, Math.max(0, ClientDropState.zoneStage - 1)));
+        float dmg = (float) (ClientDropState.zoneBaseDamage * mult);
+        String subLine = ClientDropState.zoneShrinking
+                ? String.format("§cСужение! §7Урон: §c%.1f", dmg)
+                : String.format("§7Радиус: §f%.0fм  §7Урон: §c%.1f", curR, dmg);
+        g.drawString(mc.font, subLine, bx + 5, by + 25, 0xFFFFFF);
     }
 
     private static void renderKillsTableRightCenter(Minecraft mc, GuiGraphics g, LocalPlayer local, int w, int h) {

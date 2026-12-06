@@ -17,6 +17,8 @@ public class SyncTeamsS2CPacket {
     private final int maxTeamSize;
     private final int maxLivesPerPlayer;
     private final boolean matchActive;
+    private final boolean teamRevealEnabled;
+    private final int teamRevealIntervalSec;
     private final Map<UUID, Integer> teams;
     private final Map<UUID, String> names;
     private final Map<UUID, Integer> lives;
@@ -24,11 +26,14 @@ public class SyncTeamsS2CPacket {
     private final Set<UUID> spectators;
 
     public SyncTeamsS2CPacket(int maxTeamSize, int maxLivesPerPlayer, boolean matchActive,
+                              boolean teamRevealEnabled, int teamRevealIntervalSec,
                               Map<UUID, Integer> teams, Map<UUID, String> names,
                               Map<UUID, Integer> lives, Map<UUID, Integer> kills, Set<UUID> spectators) {
         this.maxTeamSize = maxTeamSize;
         this.maxLivesPerPlayer = maxLivesPerPlayer;
         this.matchActive = matchActive;
+        this.teamRevealEnabled = teamRevealEnabled;
+        this.teamRevealIntervalSec = teamRevealIntervalSec;
         this.teams = new HashMap<>(teams);
         this.names = new HashMap<>(names);
         this.lives = new HashMap<>(lives);
@@ -40,6 +45,8 @@ public class SyncTeamsS2CPacket {
         this.maxTeamSize = buf.readInt();
         this.maxLivesPerPlayer = buf.readInt();
         this.matchActive = buf.readBoolean();
+        this.teamRevealEnabled = buf.readBoolean();
+        this.teamRevealIntervalSec = buf.readInt();
 
         int nTeams = buf.readInt();
         this.teams = new HashMap<>(nTeams);
@@ -66,6 +73,8 @@ public class SyncTeamsS2CPacket {
         buf.writeInt(maxTeamSize);
         buf.writeInt(maxLivesPerPlayer);
         buf.writeBoolean(matchActive);
+        buf.writeBoolean(teamRevealEnabled);
+        buf.writeInt(teamRevealIntervalSec);
 
         buf.writeInt(teams.size());
         for (Map.Entry<UUID, Integer> e : teams.entrySet()) { buf.writeUUID(e.getKey()); buf.writeInt(e.getValue()); }
@@ -85,6 +94,7 @@ public class SyncTeamsS2CPacket {
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
-                ClientDropState.updateTeams(maxTeamSize, maxLivesPerPlayer, matchActive, teams, names, lives, kills, spectators));
+                ClientDropState.updateTeams(maxTeamSize, maxLivesPerPlayer, matchActive,
+                        teamRevealEnabled, teamRevealIntervalSec, teams, names, lives, kills, spectators));
     }
 }

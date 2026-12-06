@@ -15,6 +15,9 @@ public class TeamActionC2SPacket {
     public static final int ACT_CLEAR_TEAMS = 3;
     public static final int ACT_SET_LIVES = 4;
     public static final int ACT_TEST_EXTRACTION = 5;
+    public static final int ACT_TOGGLE_REVEAL = 6;
+    public static final int ACT_SET_REVEAL_INTERVAL = 7;
+    public static final int ACT_TEST_REVEAL = 8;
 
     private final int action;
     private final int value;
@@ -33,6 +36,9 @@ public class TeamActionC2SPacket {
             case ACT_CLEAR_TEAMS -> TeamManager.clearAllTeams(sp.serverLevel());
             case ACT_SET_LIVES -> TeamManager.setMaxLivesPerPlayer(sp.serverLevel(), value);
             case ACT_TEST_EXTRACTION -> ModCommands.launchExtractionForPlayerTeam(sp);
+            case ACT_TOGGLE_REVEAL -> TeamManager.setTeamRevealEnabled(sp.serverLevel(), !TeamManager.teamRevealEnabled);
+            case ACT_SET_REVEAL_INTERVAL -> TeamManager.setTeamRevealInterval(sp.serverLevel(), value);
+            case ACT_TEST_REVEAL -> TeamManager.triggerTeamRevealNow(sp.serverLevel());
             default -> {}
         }
     }

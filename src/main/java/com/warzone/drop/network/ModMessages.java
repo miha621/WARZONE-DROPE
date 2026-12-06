@@ -17,7 +17,7 @@ public class ModMessages {
     public static void register() {
         SimpleChannel net = NetworkRegistry.ChannelBuilder
                 .named(new ResourceLocation(WarzoneDropMod.MOD_ID, "messages"))
-                .networkProtocolVersion(() -> "2.3")
+                .networkProtocolVersion(() -> "2.9")
                 .clientAcceptedVersions(s -> true)
                 .serverAcceptedVersions(s -> true)
                 .simpleChannel();
@@ -63,6 +63,8 @@ public class ModMessages {
                 .decoder(SyncReviveProgressS2CPacket::new).encoder(SyncReviveProgressS2CPacket::toBytes).consumerMainThread(SyncReviveProgressS2CPacket::handle).add();
         net.messageBuilder(SyncTeamsS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
                 .decoder(SyncTeamsS2CPacket::new).encoder(SyncTeamsS2CPacket::toBytes).consumerMainThread(SyncTeamsS2CPacket::handle).add();
+        net.messageBuilder(SyncTeamRevealS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(SyncTeamRevealS2CPacket::new).encoder(SyncTeamRevealS2CPacket::toBytes).consumerMainThread(SyncTeamRevealS2CPacket::handle).add();
     }
 
     public static <MSG> void sendToServer(MSG msg) { if (INSTANCE != null) INSTANCE.sendToServer(msg); }
