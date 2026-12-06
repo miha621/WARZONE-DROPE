@@ -18,6 +18,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -138,6 +139,25 @@ public class ExtractionHeliEntity extends Entity {
 
     public Vec3 localToWorld(double localRight, double localUp, double localForward) {
         return DropPlaneEntity.localToWorldAt(this.position(), this.getYRot(), localRight, localUp, localForward);
+    }
+
+    /**
+     * Точный перевод локальных координат 3D-модели вертолёта (mx, my, mz) в мировые координаты
+     * с учётом тангажа (Axis.XP(pitch)) и курса (Axis.YP(-yaw)) — 100% совпадение с ExtractionHeliRenderer!
+     */
+    public Vec3 modelLocalToWorldPitched(double mx, double my, double mz, float pitchDeg) {
+        double pRad = Math.toRadians(pitchDeg);
+        double y1 = my * Math.cos(pRad) - mz * Math.sin(pRad);
+        double z1 = my * Math.sin(pRad) + mz * Math.cos(pRad);
+
+        double yawRad = Math.toRadians(this.getYRot());
+        double cosY = Math.cos(yawRad);
+        double sinY = Math.sin(yawRad);
+        // Axis.YP(-yaw): Xw = x*cos(yaw) - z*sin(yaw), Zw = x*sin(yaw) + z*cos(yaw)
+        double wx = this.getX() + mx * cosY - z1 * sinY;
+        double wy = this.getY() + y1;
+        double wz = this.getZ() + mx * sinY + z1 * cosY;
+        return new Vec3(wx, wy, wz);
     }
 
     @Override
@@ -278,7 +298,7 @@ public class ExtractionHeliEntity extends Entity {
                     }
                 }
                 GasZoneManager.stopZone(sl);
-                TeamManager.endMatch();
+                TeamManager.endMatch(sl);
                 this.discard();
             }
         }
@@ -287,7 +307,10 @@ public class ExtractionHeliEntity extends Entity {
     @Override
     protected boolean canAddPassenger(Entity passenger) { return this.getPassengers().size() < 8; }
     @Override
-    public boolean shouldRiderSit() { return getPhase() == PHASE_DEPARTURE; }
+    public boolean shouldRiderSit() {
+        return getPhase() == PHASE_DEPARTURE || getHoistProgress() >= 0.92F;
+    }
+
     @Override
     public boolean dismountsUnderwater() { return false; }
 
@@ -296,20 +319,35 @@ public class ExtractionHeliEntity extends Entity {
         if (!this.hasPassenger(passenger)) return;
         int idx = Math.max(0, this.getPassengers().indexOf(passenger));
         float hoist = getHoistProgress();
+        float curPitch = this.level().isClientSide ? this.smoothPitchDeg : this.getPitchDeg();
 
-        if (getPhase() == PHASE_ROPE_PICKUP && hoist < 0.96F) {
-            // Победители плавно поднимаются по тросу с земли прямо в открытую кабину!
-            double yOff = Mth.lerp(hoist, -10.2, 0.25) - idx * 0.85;
-            Vec3 p = localToWorld(0.0, yOff, -0.4);
+        if (getPhase() == PHASE_ROPE_PICKUP && hoist < 0.92F) {
+            // Победители плавно поднимаются по тросу с земли прямо в открытую кабину
+            double yOff = Mth.lerp(hoist / 0.92F, -10.2, 0.10) - idx * 0.85;
+            Vec3 p = modelLocalToWorldPitched(0.0, yOff, -0.40, curPitch);
             callback.accept(passenger, p.x, p.y, p.z);
         } else {
-            // Внутри открытой кабины вертолёта (сидят вдоль левого и правого проёмов!)
-            boolean rightSide = (idx % 2 == 0);
-            int row = idx / 2;
-            double lx = rightSide ? 1.05 : -1.05;
-            double lz = 0.45 - row * 1.15;
-            Vec3 p = localToWorld(lx, 0.22, lz);
-            callback.accept(passenger, p.x, p.y, p.z);
+            // ТОЧНАЯ ПОСАДКА В 3D ТАКТИЧЕСКИЕ КРЕСЛА (верх подушки y = 0.50F -> ноги/таз сидящего ровно на подушке!)
+            // В Minecraft HumanoidModel низ таза сидящего игрока находится на +0.587 блока выше entity.getY(),
+            // поэтому вычитаем 0.59 от мировой высоты подушки кресла -> НОЛЬ левитации даже при наклоне вертолёта!
+            boolean rightDoorSide = (idx % 2 == 0); // Правая дверь модели (-X), Левая дверь модели (+X)
+            int row = (idx / 2) % 2;
+            double seatX = rightDoorSide ? -0.84 : 0.84;
+            double seatZ = (row == 0) ? 0.55 : -0.85;
+            double seatTopY = 0.50;
+
+            Vec3 seatSurface = modelLocalToWorldPitched(seatX, seatTopY, seatZ, curPitch);
+            callback.accept(passenger, seatSurface.x, seatSurface.y - 0.59, seatSurface.z);
+
+            // Поворачиваем сидящего игрока лицом к открытому дверному проёму (как в Warzone!)
+            float seatFaceYaw = Mth.wrapDegrees(this.getYRot() + (rightDoorSide ? 90.0F : -90.0F));
+            passenger.setYRot(seatFaceYaw);
+            passenger.setYHeadRot(seatFaceYaw);
+            passenger.yRotO = seatFaceYaw;
+            if (passenger instanceof LivingEntity living) {
+                living.yBodyRot = seatFaceYaw;
+                living.yBodyRotO = seatFaceYaw;
+            }
         }
     }
 

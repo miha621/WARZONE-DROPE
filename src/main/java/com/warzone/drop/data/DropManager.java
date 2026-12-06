@@ -141,7 +141,7 @@ public class DropManager {
             activePlane.discard();
         }
         activePlane = null;
-        TeamManager.endMatch();
+        TeamManager.endMatch(level);
     }
 
     public static void ejectPlayerFromPlane(ServerPlayer player, DropPlaneEntity plane) {
@@ -181,6 +181,37 @@ public class DropManager {
         sl.playSound(null, exitPos.x, exitPos.y, exitPos.z,
                 ModSounds.JUMP_WHOOSH.get(), SoundSource.PLAYERS, 1.0F, 0.85F);
         player.displayClientMessage(Component.literal("§e[ПРЫЖОК!] §aПротивогаз (2:00) выдан! §f[ПРОБЕЛ] — парашют"), true);
+    }
+
+    /**
+     * Возрождение выбывшего напарника в воздухе с автоматически раскрытым 3D-парашютом
+     * (при покупке возрождения на Станции покупок).
+     */
+    public static void deployAirRespawnWithParachute(ServerPlayer player) {
+        UUID uuid = player.getUUID();
+        player.fallDistance = 0.0F;
+        LANDING_GRACE.add(uuid);
+        PLAYER_AUTO_CHUTE.put(uuid, true);
+        setPlayerDropState(player, STATE_PARACHUTE);
+
+        // Гарантируем наличие противогаза в инвентаре
+        boolean hasMask = false;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            if (player.getInventory().getItem(i).is(ModItems.GAS_MASK.get())) {
+                hasMask = true;
+                break;
+            }
+        }
+        if (!hasMask) {
+            ItemStack mask = GasMaskItem.createFreshMask();
+            if (!player.getInventory().add(mask)) player.drop(mask, false);
+        }
+
+        ServerLevel sl = player.serverLevel();
+        sl.sendParticles(ParticleTypes.CLOUD, player.getX(), player.getY() + 2.0, player.getZ(), 10, 0.6, 0.2, 0.6, 0.03);
+        sl.playSound(null, player.getX(), player.getY(), player.getZ(),
+                ModSounds.CHUTE_OPEN.get(), SoundSource.PLAYERS, 1.0F, 0.95F);
+        player.displayClientMessage(Component.literal("§a[ВОЗРОЖДЕНИЕ В ВОЗДУХЕ] §fПарашют раскрыт — выбирайте точку приземления (WASD)!"), true);
     }
 
     public static void setParachuteState(ServerPlayer player, boolean deploy) {

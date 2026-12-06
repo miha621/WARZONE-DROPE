@@ -13,7 +13,7 @@ public class TeamActionC2SPacket {
     public static final int ACT_SET_MAX_SIZE = 1;
     public static final int ACT_AUTO_ASSIGN = 2;
     public static final int ACT_CLEAR_TEAMS = 3;
-    public static final int ACT_TOGGLE_FF = 4;
+    public static final int ACT_SET_LIVES = 4;
     public static final int ACT_TEST_EXTRACTION = 5;
 
     private final int action;
@@ -31,7 +31,7 @@ public class TeamActionC2SPacket {
             case ACT_SET_MAX_SIZE -> TeamManager.setMaxTeamSize(sp.serverLevel(), value);
             case ACT_AUTO_ASSIGN -> TeamManager.autoAssignAll(sp.serverLevel());
             case ACT_CLEAR_TEAMS -> TeamManager.clearAllTeams(sp.serverLevel());
-            case ACT_TOGGLE_FF -> TeamManager.setFriendlyFire(sp.serverLevel(), !TeamManager.friendlyFire);
+            case ACT_SET_LIVES -> TeamManager.setMaxLivesPerPlayer(sp.serverLevel(), value);
             case ACT_TEST_EXTRACTION -> ModCommands.launchExtractionForPlayerTeam(sp);
             default -> {}
         }

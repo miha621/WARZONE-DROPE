@@ -36,12 +36,17 @@ public class ClientDropState {
 
     private static final Map<Integer, Integer> PLAYER_STATES = new HashMap<>();
 
-    // Команды (1..10, от 1 до 4 чел.)
+    // Команды, жизни, киллы и наблюдатели
     public static int maxTeamSize = 4;
-    public static boolean friendlyFire = false;
+    public static int maxLivesPerPlayer = 5;
+    public static boolean matchActive = false;
     public static final Map<UUID, Integer> PLAYER_TEAMS = new HashMap<>();
+    public static final Map<UUID, String> PLAYER_NAMES = new HashMap<>();
+    public static final Map<UUID, Integer> PLAYER_LIVES = new HashMap<>();
+    public static final Map<UUID, Integer> PLAYER_KILLS = new HashMap<>();
+    public static final Set<UUID> ELIMINATED_SPECTATORS = new HashSet<>();
 
-    // Плавное состояние газовой зоны
+    // Плавное состояние газовой зоны (с флагом полной остановки zoneFinished!)
     public static boolean zoneActive = false;
     public static double zoneCenterX = 0.0;
     public static double zoneCenterZ = 0.0;
@@ -52,6 +57,7 @@ public class ClientDropState {
     public static int zoneStage = 1;
     public static int zoneTotalStages = 4;
     public static boolean zoneShrinking = false;
+    public static boolean zoneFinished = false;
     public static int zoneTimerTicks = 0;
     public static int zoneMaxTicks = 1;
     public static float zoneBaseDamage = 1.0F;
@@ -65,7 +71,6 @@ public class ClientDropState {
     public static final List<UavContact> UAV_CONTACTS = new ArrayList<>();
     public static final List<TacticalPing> ACTIVE_PINGS = new ArrayList<>();
 
-    // Состояние НОКАУТА и поднятия союзников
     private static final Set<Integer> DOWNED_PLAYERS = new HashSet<>();
     private static final Set<Integer> SELF_REVIVING_PLAYERS = new HashSet<>();
     public static boolean localDowned = false;
@@ -74,7 +79,6 @@ public class ClientDropState {
     public static boolean localSelfReviving = false;
     public static boolean localBeingRevivedByAlly = false;
 
-    // Когда МЫ поднимаем союзника на [F]
     public static boolean revivingAllyActive = false;
     public static String revivingAllyName = "";
     public static int revivingAllyTicks = 0;
@@ -91,16 +95,23 @@ public class ClientDropState {
         return mc.player == null ? DropManager.STATE_NONE : getPlayerState(mc.player.getId());
     }
 
-    public static void updateTeams(int maxSize, boolean ff, Map<UUID, Integer> teams) {
+    public static void updateTeams(int maxSize, int maxLives, boolean active,
+                                   Map<UUID, Integer> teams, Map<UUID, String> names,
+                                   Map<UUID, Integer> lives, Map<UUID, Integer> kills, Set<UUID> spectators) {
         maxTeamSize = maxSize;
-        friendlyFire = ff;
-        PLAYER_TEAMS.clear();
-        PLAYER_TEAMS.putAll(teams);
+        maxLivesPerPlayer = maxLives;
+        matchActive = active;
+        PLAYER_TEAMS.clear(); PLAYER_TEAMS.putAll(teams);
+        PLAYER_NAMES.clear(); PLAYER_NAMES.putAll(names);
+        PLAYER_LIVES.clear(); PLAYER_LIVES.putAll(lives);
+        PLAYER_KILLS.clear(); PLAYER_KILLS.putAll(kills);
+        ELIMINATED_SPECTATORS.clear(); ELIMINATED_SPECTATORS.addAll(spectators);
     }
 
-    public static int getPlayerTeam(UUID uuid) {
-        return PLAYER_TEAMS.getOrDefault(uuid, 0);
-    }
+    public static int getPlayerTeam(UUID uuid) { return PLAYER_TEAMS.getOrDefault(uuid, 0); }
+    public static int getPlayerLives(UUID uuid) { return PLAYER_LIVES.getOrDefault(uuid, maxLivesPerPlayer); }
+    public static int getPlayerKills(UUID uuid) { return PLAYER_KILLS.getOrDefault(uuid, 0); }
+    public static boolean isEliminatedSpectator(UUID uuid) { return ELIMINATED_SPECTATORS.contains(uuid); }
 
     public static boolean isTeammateOfLocal(Player other) {
         Minecraft mc = Minecraft.getInstance();
@@ -122,7 +133,7 @@ public class ClientDropState {
 
     public static void updateGasZone(boolean active, double cx, double cz,
                                      float curR, float startR, float tgtR,
-                                     int stage, int totalStages, boolean shrinking,
+                                     int stage, int totalStages, boolean shrinking, boolean finished,
                                      int timerTicks, int maxTicks, float baseDamage) {
         boolean firstActivation = !zoneActive && active;
         zoneActive = active;
@@ -133,11 +144,15 @@ public class ClientDropState {
         zoneStage = stage;
         zoneTotalStages = totalStages;
         zoneShrinking = shrinking;
+        zoneFinished = finished;
         zoneTimerTicks = timerTicks;
         zoneMaxTicks = Math.max(1, maxTicks);
         zoneBaseDamage = baseDamage;
 
-        if (firstActivation || Math.abs(zoneCurrentRadius - curR) > 8.0F) {
+        if (finished) {
+            zoneCurrentRadius = curR;
+            prevZoneRadius = curR;
+        } else if (firstActivation || Math.abs(zoneCurrentRadius - curR) > 8.0F) {
             zoneCurrentRadius = curR;
             prevZoneRadius = curR;
         } else {
@@ -146,6 +161,7 @@ public class ClientDropState {
     }
 
     public static float getInterpolatedZoneRadius(float partialTick) {
+        if (zoneFinished) return zoneCurrentRadius;
         return Mth.lerp(partialTick, prevZoneRadius, zoneCurrentRadius);
     }
 
@@ -210,7 +226,7 @@ public class ClientDropState {
         if (gasMaskAnimTicks > 0) gasMaskAnimTicks--;
 
         prevZoneRadius = zoneCurrentRadius;
-        if (zoneActive) {
+        if (zoneActive && !zoneFinished) {
             if (zoneTimerTicks > 0) zoneTimerTicks--;
             if (zoneShrinking && zoneMaxTicks > 0) {
                 float step = (zoneStartRadius - zoneTargetRadius) / (float) zoneMaxTicks;
@@ -241,7 +257,13 @@ public class ClientDropState {
     public static void reset() {
         PLAYER_STATES.clear();
         PLAYER_TEAMS.clear();
+        PLAYER_NAMES.clear();
+        PLAYER_LIVES.clear();
+        PLAYER_KILLS.clear();
+        ELIMINATED_SPECTATORS.clear();
+        matchActive = false;
         zoneActive = false;
+        zoneFinished = false;
         gasMaskAnimTicks = 0;
         localArmorPoints = 0;
         localUavTicks = 0;

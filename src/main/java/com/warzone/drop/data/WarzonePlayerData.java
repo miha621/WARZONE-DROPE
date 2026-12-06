@@ -63,6 +63,7 @@ public class WarzonePlayerData {
         int selfReviveTicks = 0;
         UUID allyReviverId = null;
         int allyReviveTicks = 0;
+        UUID knockedBy = null;
     }
 
     private static final Map<UUID, Integer> UAV_TICKS = new HashMap<>();
@@ -107,10 +108,17 @@ public class WarzonePlayerData {
         return false;
     }
 
-    public static void enterDownedState(ServerPlayer player) {
+    public static void enterDownedState(ServerPlayer player, UUID knockedBy) {
         UUID uuid = player.getUUID();
         DownedState st = new DownedState();
+        st.knockedBy = knockedBy;
         DOWNED_PLAYERS.put(uuid, st);
+        if (knockedBy != null) {
+            ServerPlayer attacker = player.serverLevel().getServer().getPlayerList().getPlayer(knockedBy);
+            if (attacker != null) {
+                attacker.displayClientMessage(Component.literal("§e[НОКНУТ] §fВы нокнули §c" + player.getGameProfile().getName() + "§f!"), true);
+            }
+        }
         player.getPersistentData().putBoolean(DOWNED_KEY, true);
         player.setHealth(2.0F);
         player.setSprinting(false);
@@ -270,6 +278,24 @@ public class WarzonePlayerData {
             case 3 -> { cashCost = 5; emeraldCost = 4; reward = new ItemStack(ModItems.UAV_TABLET.get(), 1); title = "БПЛА-разведчик"; }
             case 4 -> { cashCost = 6; emeraldCost = 5; reward = new ItemStack(ModItems.SELF_REVIVE.get(), 1); title = "3D Шприц самореанимации"; }
             case 5 -> { cashCost = 8; emeraldCost = 6; reward = new ItemStack(ModItems.LOADOUT_MARKER.get(), 1); title = "Ящик снабжения"; }
+            case 6 -> {
+                ServerPlayer deadMate = TeamManager.findEliminatedTeammate(player);
+                if (deadMate == null) {
+                    player.displayClientMessage(Component.literal("§7[СТАНЦИЯ ПОКУПОК] Все ваши союзники сейчас живы!"), true);
+                    return;
+                }
+                boolean ok = player.getAbilities().instabuild
+                        || consumeItem(player, ModItems.WARZONE_CASH.get(), 4)
+                        || consumeItem(player, Items.EMERALD, 3);
+                if (!ok) {
+                    player.displayClientMessage(Component.literal("§c[СТАНЦИЯ ПОКУПОК] §fДля возрождения напарника нужно $400 (4 жетона) или 3 изумр."), true);
+                    return;
+                }
+                TeamManager.buyBackTeammate(player, deadMate);
+                player.serverLevel().playSound(null, player.getX(), player.getY(), player.getZ(),
+                        ModSounds.BUY_CONFIRM.get(), SoundSource.PLAYERS, 1.0F, 1.15F);
+                return;
+            }
             default -> { return; }
         }
 
@@ -373,8 +399,12 @@ public class WarzonePlayerData {
                 } else {
                     st.bleedoutTicks--;
                     if (st.bleedoutTicks <= 0) {
+                        UUID killerId = st.knockedBy;
                         GasZoneManager.tryAutoUnequipGasMask(sp, true);
                         clearDowned(sp);
+                        TeamManager.onPlayerFinalDeath(sp, killerId);
+                        // Отмечаем, чтобы onLivingDeath не списал жизнь второй раз
+                        sp.getPersistentData().putBoolean("wz_death_processed", true);
                         sp.hurt(sp.damageSources().genericKill(), 1000.0F);
                         return;
                     }
@@ -439,6 +469,10 @@ public class WarzonePlayerData {
     @SubscribeEvent
     public static void onLivingHurt(LivingHurtEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
+        if (TeamManager.isFriendlyDamage(sp, event.getSource())) {
+            event.setCanceled(true);
+            return;
+        }
 
         DownedState st = DOWNED_PLAYERS.get(sp.getUUID());
         if (st != null) {
@@ -483,20 +517,36 @@ public class WarzonePlayerData {
     @SubscribeEvent
     public static void onLivingDeath(LivingDeathEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
+
+        if (sp.getPersistentData().getBoolean("wz_death_processed")) {
+            sp.getPersistentData().remove("wz_death_processed");
+            return;
+        }
+
+        Player directAttacker = TeamManager.getAttackerPlayer(event.getSource());
+        UUID directKillerId = (directAttacker != null && !directAttacker.getUUID().equals(sp.getUUID())
+                && !TeamManager.areTeammates(sp, directAttacker))
+                ? directAttacker.getUUID() : null;
+
         if (event.getSource().is(DamageTypes.FELL_OUT_OF_WORLD) || event.getSource().is(DamageTypes.GENERIC_KILL)) {
+            DownedState st = DOWNED_PLAYERS.get(sp.getUUID());
+            UUID killerId = (st != null && st.knockedBy != null) ? st.knockedBy : directKillerId;
             GasZoneManager.tryAutoUnequipGasMask(sp, true);
             clearDowned(sp);
-            TeamManager.onPlayerEliminated(sp);
+            TeamManager.onPlayerFinalDeath(sp, killerId);
             return;
         }
 
         if (!isDowned(sp)) {
             event.setCanceled(true);
-            enterDownedState(sp);
+            enterDownedState(sp, directKillerId);
         } else {
+            DownedState st = DOWNED_PLAYERS.get(sp.getUUID());
+            // Если врага нокнул игрок А, то килл засчитывается игроку А (даже если добило кровотечение/газ/другой)!
+            UUID killerId = (st != null && st.knockedBy != null) ? st.knockedBy : directKillerId;
             GasZoneManager.tryAutoUnequipGasMask(sp, true);
             clearDowned(sp);
-            TeamManager.onPlayerEliminated(sp);
+            TeamManager.onPlayerFinalDeath(sp, killerId);
         }
     }
 

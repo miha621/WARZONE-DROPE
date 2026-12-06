@@ -10,11 +10,19 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.player.AttackEntityEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -28,9 +36,12 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Система команд Warzone (1..4 игрока в команде, до 10 команд) + отслеживание победы в матче:
- * - Когда остаётся лишь 1 живая команда (или 1 живой игрок), запускается катсцена победы с вертолётом эвакуации!
- * - Синхронизирует состав команд клиентам, чтобы скрывать чужие никнеймы и показывать только союзников.
+ * Полный менеджер команд, жизней, киллов, наблюдателей и победы (Warzone v2.7.0):
+ * - Урон и поломка брони от союзников полностью заблокированы (AttackEntityEvent + LivingAttackEvent + LivingHurtEvent)!
+ * - Настраиваемое число жизней на игрока (по умолчанию 5): при 0 жизней игрок становится наблюдателем
+ *   за живым напарником, а напарник может возродить его на Станции покупок с авто-парашютом!
+ * - Подсчёт киллов (прямые убийства + смерть нокнутого от кровопотери/газа) и синхронизация на клиент.
+ * - Кат-сцена вертолёта победы запускается только после полного уничтожения всех вражеских команд!
  */
 @Mod.EventBusSubscriber(modid = WarzoneDropMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class TeamManager {
@@ -64,21 +75,25 @@ public class TeamManager {
             0xB858FF  // 10
     };
 
-    public static int maxTeamSize = 4; // 1..4 игрока в команде
-    public static boolean friendlyFire = false;
+    public static int maxTeamSize = 4;        // 1..4 игрока в команде
+    public static int maxLivesPerPlayer = 5;  // Жизней на каждого игрока (настраивается в меню команд!)
 
-    // UUID -> номер команды (0 = без команды / соло, 1..10 = команда)
     private static final Map<UUID, Integer> PLAYER_TEAMS = new HashMap<>();
+    private static final Map<UUID, String> PLAYER_NAMES = new HashMap<>();
+    private static final Map<UUID, Integer> PLAYER_LIVES = new HashMap<>();
+    private static final Map<UUID, Integer> PLAYER_KILLS = new HashMap<>();
+    private static final Set<UUID> ELIMINATED_SPECTATORS = new HashSet<>();
 
-    // Состояние активного матча Королевской Битвы
     private static boolean matchActive = false;
     private static boolean victoryTriggered = false;
     private static int initialGroupCount = 0;
-    private static final Set<UUID> ALIVE_PARTICIPANTS = new HashSet<>();
+    private static final Set<UUID> MATCH_PARTICIPANTS = new HashSet<>();
 
-    public static int getTeam(UUID uuid) {
-        return PLAYER_TEAMS.getOrDefault(uuid, 0);
-    }
+    public static boolean isMatchActive() { return matchActive; }
+    public static int getTeam(UUID uuid) { return PLAYER_TEAMS.getOrDefault(uuid, 0); }
+    public static int getLives(UUID uuid) { return PLAYER_LIVES.getOrDefault(uuid, maxLivesPerPlayer); }
+    public static int getKills(UUID uuid) { return PLAYER_KILLS.getOrDefault(uuid, 0); }
+    public static boolean isEliminatedSpectator(UUID uuid) { return ELIMINATED_SPECTATORS.contains(uuid); }
 
     public static boolean areTeammates(Player a, Player b) {
         if (a == null || b == null) return false;
@@ -92,12 +107,24 @@ public class TeamManager {
         if (reviver.getUUID().equals(downed.getUUID())) return false;
         int ta = getTeam(reviver.getUUID());
         int tb = getTeam(downed.getUUID());
-        // Если команды назначены — поднимать можно ТОЛЬКО своего союзника!
-        if (ta > 0 || tb > 0) {
-            return ta > 0 && ta == tb;
-        }
-        // Если никто не делился на команды (тест с другом) — разрешаем поднять
+        if (ta > 0 || tb > 0) return ta > 0 && ta == tb;
         return true;
+    }
+
+    public static Player getAttackerPlayer(DamageSource source) {
+        if (source == null) return null;
+        Entity e = source.getEntity();
+        if (e instanceof Player p) return p;
+        Entity direct = source.getDirectEntity();
+        if (direct instanceof Player p) return p;
+        if (direct instanceof Projectile proj && proj.getOwner() instanceof Player p) return p;
+        return null;
+    }
+
+    public static boolean isFriendlyDamage(Player victim, DamageSource source) {
+        Player attacker = getAttackerPlayer(source);
+        if (attacker == null || attacker.getUUID().equals(victim.getUUID())) return false;
+        return areTeammates(victim, attacker);
     }
 
     public static void setMaxTeamSize(ServerLevel level, int size) {
@@ -105,12 +132,18 @@ public class TeamManager {
         broadcastTeams(level);
     }
 
-    public static void setFriendlyFire(ServerLevel level, boolean ff) {
-        friendlyFire = ff;
+    public static void setMaxLivesPerPlayer(ServerLevel level, int lives) {
+        maxLivesPerPlayer = Math.max(1, lives);
+        if (!matchActive) {
+            for (ServerPlayer sp : level.players()) {
+                PLAYER_LIVES.put(sp.getUUID(), maxLivesPerPlayer);
+            }
+        }
         broadcastTeams(level);
     }
 
     public static void joinTeam(ServerPlayer player, int teamId) {
+        PLAYER_NAMES.put(player.getUUID(), player.getGameProfile().getName());
         if (teamId <= 0 || teamId > MAX_TEAMS) {
             PLAYER_TEAMS.remove(player.getUUID());
             player.displayClientMessage(Component.literal("§7[КОМАНДЫ] Вы вышли из команды (Соло)."), true);
@@ -118,12 +151,9 @@ public class TeamManager {
             return;
         }
 
-        // Проверяем лимит maxTeamSize (1..4)
         int currentCount = 0;
         for (Map.Entry<UUID, Integer> e : PLAYER_TEAMS.entrySet()) {
-            if (e.getValue() == teamId && !e.getKey().equals(player.getUUID())) {
-                currentCount++;
-            }
+            if (e.getValue() == teamId && !e.getKey().equals(player.getUUID())) currentCount++;
         }
         if (currentCount >= maxTeamSize) {
             player.displayClientMessage(Component.literal(
@@ -132,6 +162,9 @@ public class TeamManager {
         }
 
         PLAYER_TEAMS.put(player.getUUID(), teamId);
+        if (!PLAYER_LIVES.containsKey(player.getUUID())) {
+            PLAYER_LIVES.put(player.getUUID(), maxLivesPerPlayer);
+        }
         player.displayClientMessage(Component.literal("§a[КОМАНДЫ] §fВы вступили в "
                 + TEAM_FORMATS[teamId] + "Команду #" + teamId), true);
         broadcastTeams(player.serverLevel());
@@ -146,7 +179,9 @@ public class TeamManager {
         int inCurrent = 0;
         for (ServerPlayer sp : all) {
             if (team > MAX_TEAMS) break;
+            PLAYER_NAMES.put(sp.getUUID(), sp.getGameProfile().getName());
             PLAYER_TEAMS.put(sp.getUUID(), team);
+            PLAYER_LIVES.put(sp.getUUID(), maxLivesPerPlayer);
             sp.displayClientMessage(Component.literal("§a[АВТО-РАСПРЕДЕЛЕНИЕ] §fВаша команда: "
                     + TEAM_FORMATS[team] + "Команда #" + team), true);
             inCurrent++;
@@ -164,9 +199,21 @@ public class TeamManager {
     }
 
     public static void startMatch(ServerLevel level, List<ServerPlayer> participants) {
-        ALIVE_PARTICIPANTS.clear();
+        MATCH_PARTICIPANTS.clear();
+        ELIMINATED_SPECTATORS.clear();
+        PLAYER_KILLS.clear();
+        PLAYER_LIVES.clear();
+
         for (ServerPlayer sp : participants) {
-            ALIVE_PARTICIPANTS.add(sp.getUUID());
+            UUID uid = sp.getUUID();
+            PLAYER_NAMES.put(uid, sp.getGameProfile().getName());
+            MATCH_PARTICIPANTS.add(uid);
+            PLAYER_LIVES.put(uid, maxLivesPerPlayer);
+            PLAYER_KILLS.put(uid, 0);
+            if (sp.isSpectator()) {
+                sp.setGameMode(GameType.SURVIVAL);
+                sp.setCamera(sp);
+            }
         }
         initialGroupCount = countActiveGroups(level);
         matchActive = true;
@@ -174,59 +221,219 @@ public class TeamManager {
         broadcastTeams(level);
     }
 
-    public static void endMatch() {
+    public static void endMatch(ServerLevel level) {
+        if (level != null) {
+            for (UUID uid : new ArrayList<>(ELIMINATED_SPECTATORS)) {
+                ServerPlayer sp = level.getServer().getPlayerList().getPlayer(uid);
+                if (sp != null && sp.isSpectator()) {
+                    sp.setGameMode(GameType.SURVIVAL);
+                    sp.setCamera(sp);
+                }
+            }
+        }
         matchActive = false;
         victoryTriggered = false;
-        ALIVE_PARTICIPANTS.clear();
+        MATCH_PARTICIPANTS.clear();
+        ELIMINATED_SPECTATORS.clear();
         initialGroupCount = 0;
+        if (level != null) broadcastTeams(level);
     }
 
-    public static void onPlayerEliminated(ServerPlayer eliminated) {
-        if (!matchActive || victoryTriggered) return;
-        ALIVE_PARTICIPANTS.remove(eliminated.getUUID());
-        checkVictoryCondition(eliminated.serverLevel());
+    /**
+     * Начисляет +1 килл игроку за прямое убийство или смерть нокнутого им врага от кровопотери/газа.
+     */
+    public static void recordKill(ServerLevel level, UUID killerId, ServerPlayer victim) {
+        if (killerId == null || victim == null) return;
+        if (killerId.equals(victim.getUUID())) return;
+
+        int kt = getTeam(killerId);
+        int vt = getTeam(victim.getUUID());
+        if (kt > 0 && kt == vt) return; // Никогда не засчитываем килл за союзника
+
+        ServerPlayer killer = level.getServer().getPlayerList().getPlayer(killerId);
+        if (killer != null) {
+            PLAYER_NAMES.put(killerId, killer.getGameProfile().getName());
+        }
+        int newKills = PLAYER_KILLS.getOrDefault(killerId, 0) + 1;
+        PLAYER_KILLS.put(killerId, newKills);
+
+        if (killer != null) {
+            killer.displayClientMessage(Component.literal(
+                    "§e[☠ УБИЙСТВО] §f" + victim.getGameProfile().getName() + "  §7(Всего киллов: §a" + newKills + "§7)"), true);
+        }
+        broadcastTeams(level);
+    }
+
+    /**
+     * Обрабатывает окончательную смерть игрока: списывает 1 жизнь;
+     * если жизни закончились (0) — переводит в наблюдатели за напарником и проверяет победу!
+     */
+    public static void onPlayerFinalDeath(ServerPlayer dead, UUID killerId) {
+        ServerLevel level = dead.serverLevel();
+        PLAYER_NAMES.put(dead.getUUID(), dead.getGameProfile().getName());
+
+        if (killerId != null) {
+            recordKill(level, killerId, dead);
+        }
+
+        if (!matchActive || victoryTriggered) {
+            broadcastTeams(level);
+            return;
+        }
+
+        UUID uid = dead.getUUID();
+        if (!MATCH_PARTICIPANTS.contains(uid)) {
+            broadcastTeams(level);
+            return;
+        }
+
+        int remaining = Math.max(0, getLives(uid) - 1);
+        PLAYER_LIVES.put(uid, remaining);
+
+        if (remaining > 0) {
+            dead.displayClientMessage(Component.literal(
+                    "§e[ЖИЗНИ] §fОсталось жизней: §a" + remaining + "/" + maxLivesPerPlayer), false);
+        } else {
+            ELIMINATED_SPECTATORS.add(uid);
+            for (ServerPlayer sp : level.players()) {
+                sp.displayClientMessage(Component.literal(
+                        "§c[ВЫБЫЛ] §f" + dead.getGameProfile().getName() + " потерял все жизни и стал наблюдателем!"), false);
+            }
+        }
+
+        broadcastTeams(level);
+        checkVictoryCondition(level);
+    }
+
+    public static ServerPlayer findAliveTeammate(ServerPlayer player) {
+        int myTeam = getTeam(player.getUUID());
+        if (myTeam <= 0) return null;
+        for (ServerPlayer other : player.serverLevel().players()) {
+            if (other.getUUID().equals(player.getUUID())) continue;
+            if (getTeam(other.getUUID()) == myTeam && !isEliminatedSpectator(other.getUUID()) && other.isAlive() && !other.isSpectator()) {
+                return other;
+            }
+        }
+        return null;
+    }
+
+    public static ServerPlayer findEliminatedTeammate(ServerPlayer buyer) {
+        int myTeam = getTeam(buyer.getUUID());
+        if (myTeam <= 0) return null;
+        for (UUID uid : ELIMINATED_SPECTATORS) {
+            if (uid.equals(buyer.getUUID())) continue;
+            if (getTeam(uid) == myTeam) {
+                ServerPlayer target = buyer.serverLevel().getServer().getPlayerList().getPlayer(uid);
+                if (target != null) return target;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Возрождение выбывшего напарника на Станции покупок:
+     * возвращает в Survival, телепортирует высоко в небо внутри зоны и АВТОМАТИЧЕСКИ раскрывает парашют!
+     */
+    public static boolean buyBackTeammate(ServerPlayer buyer, ServerPlayer target) {
+        if (target == null || !isEliminatedSpectator(target.getUUID())) return false;
+        ServerLevel level = buyer.serverLevel();
+
+        ELIMINATED_SPECTATORS.remove(target.getUUID());
+        PLAYER_LIVES.put(target.getUUID(), 1);
+        MATCH_PARTICIPANTS.add(target.getUUID());
+
+        target.setGameMode(GameType.SURVIVAL);
+        target.setCamera(target);
+        target.setHealth(target.getMaxHealth());
+        target.getFoodData().setFoodLevel(20);
+        target.removeAllEffects();
+
+        // Определяем точку высадки в воздухе: над покупателем (если он в зоне) или внутри безопасной зоны
+        double spawnX = buyer.getX();
+        double spawnZ = buyer.getZ();
+        if (GasZoneManager.isActive()) {
+            double dist = Math.hypot(spawnX - GasZoneManager.getCenterX(), spawnZ - GasZoneManager.getCenterZ());
+            if (dist > Math.max(4.0, GasZoneManager.getCurrentRadius() - 8.0)) {
+                double[] safe = GasZoneManager.findSafePointInsideZone(level);
+                spawnX = safe[0];
+                spawnZ = safe[2];
+            }
+        }
+        level.getChunk(Mth.floor(spawnX) >> 4, Mth.floor(spawnZ) >> 4);
+        int surfY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(spawnX), Mth.floor(spawnZ));
+        double spawnY = Math.min(level.getMaxBuildHeight() - 12.0, Math.max(surfY + 76.0, buyer.getY() + 65.0));
+
+        target.teleportTo(level, spawnX, spawnY, spawnZ, buyer.getYRot(), 15.0F);
+        target.setDeltaMovement(0.0, -0.15, 0.0);
+        target.hurtMarked = true;
+        DropManager.deployAirRespawnWithParachute(target);
+
+        for (ServerPlayer sp : level.players()) {
+            sp.displayClientMessage(Component.literal(
+                    "§a[ВОЗРОЖДЕНИЕ] §f" + buyer.getGameProfile().getName()
+                            + " возродил §e" + target.getGameProfile().getName() + " §f— высадка на парашюте!"), false);
+        }
+        broadcastTeams(level);
+        return true;
     }
 
     private static int countActiveGroups(ServerLevel level) {
         Set<String> groups = new HashSet<>();
-        for (UUID uid : ALIVE_PARTICIPANTS) {
+        for (UUID uid : MATCH_PARTICIPANTS) {
+            if (ELIMINATED_SPECTATORS.contains(uid)) continue;
             ServerPlayer sp = level.getServer().getPlayerList().getPlayer(uid);
-            if (sp == null || !sp.isAlive() || sp.isSpectator()) continue;
+            if (sp == null || sp.isSpectator()) continue;
             int t = getTeam(uid);
             groups.add(t > 0 ? ("T" + t) : ("S" + uid));
         }
         return groups.size();
     }
 
+    /**
+     * Проверяет победу: кат-сцена с вертолётом запускается ТОЛЬКО когда все вражеские команды
+     * полностью уничтожены (0 жизней у каждого врага) и осталась ровно 1 живая команда/игрок!
+     */
     public static void checkVictoryCondition(ServerLevel level) {
         if (!matchActive || victoryTriggered) return;
-        // Для автоматической победы нужно, чтобы в матче стартовало хотя бы 2 игрока/команды,
-        // и в живых осталась ровно 1 команда (или 1 последний выживший игрок)!
         if (initialGroupCount < 2) return;
 
         Map<String, List<ServerPlayer>> aliveByGroup = new HashMap<>();
-        for (UUID uid : ALIVE_PARTICIPANTS) {
+        for (UUID uid : MATCH_PARTICIPANTS) {
+            if (ELIMINATED_SPECTATORS.contains(uid)) continue;
             ServerPlayer sp = level.getServer().getPlayerList().getPlayer(uid);
-            if (sp == null || !sp.isAlive() || sp.isSpectator()) continue;
+            if (sp == null || sp.isSpectator()) continue;
             int t = getTeam(uid);
             String key = t > 0 ? ("T" + t) : ("S" + uid);
             aliveByGroup.computeIfAbsent(key, k -> new ArrayList<>()).add(sp);
         }
 
         if (aliveByGroup.size() == 1) {
-            List<ServerPlayer> winners = aliveByGroup.values().iterator().next();
+            List<ServerPlayer> winners = new ArrayList<>(aliveByGroup.values().iterator().next());
+            // Подключаем к эвакуации всех напарников победившей команды (даже если один был наблюдателем)
+            int winTeam = getTeam(winners.get(0).getUUID());
+            if (winTeam > 0) {
+                for (UUID uid : MATCH_PARTICIPANTS) {
+                    if (getTeam(uid) == winTeam) {
+                        ServerPlayer mate = level.getServer().getPlayerList().getPlayer(uid);
+                        if (mate != null && !winners.contains(mate)) {
+                            ELIMINATED_SPECTATORS.remove(uid);
+                            mate.setGameMode(GameType.SURVIVAL);
+                            mate.setCamera(mate);
+                            mate.teleportTo(level, winners.get(0).getX(), winners.get(0).getY(), winners.get(0).getZ(),
+                                    winners.get(0).getYRot(), 0.0F);
+                            winners.add(mate);
+                        }
+                    }
+                }
+            }
             triggerVictoryExtraction(level, winners);
         }
     }
 
-    /**
-     * Запускает катсцену победы с 3D вертолётом эвакуации для победившего игрока или всей команды победителей!
-     */
     public static void triggerVictoryExtraction(ServerLevel level, List<ServerPlayer> winners) {
         if (winners.isEmpty()) return;
         victoryTriggered = true;
 
-        // Поднимаем нокнутых союзников из победившей команды перед эвакуацией
         for (ServerPlayer sp : winners) {
             if (WarzonePlayerData.isDowned(sp)) {
                 WarzonePlayerData.forceReviveForVictory(sp);
@@ -237,7 +444,7 @@ public class TeamManager {
         int winTeam = getTeam(leader.getUUID());
         String label = (winTeam > 0 && winners.size() > 1)
                 ? ("КОМАНДА #" + winTeam)
-                : leader.getDisplayName().getString();
+                : leader.getGameProfile().getName();
 
         double gx = leader.getX();
         double gz = leader.getZ();
@@ -252,35 +459,102 @@ public class TeamManager {
     }
 
     public static void broadcastTeams(ServerLevel level) {
-        SyncTeamsS2CPacket pkt = new SyncTeamsS2CPacket(maxTeamSize, friendlyFire, PLAYER_TEAMS);
+        for (ServerPlayer sp : level.players()) {
+            PLAYER_NAMES.put(sp.getUUID(), sp.getGameProfile().getName());
+        }
+        SyncTeamsS2CPacket pkt = new SyncTeamsS2CPacket(
+                maxTeamSize, maxLivesPerPlayer, matchActive,
+                PLAYER_TEAMS, PLAYER_NAMES, PLAYER_LIVES, PLAYER_KILLS, ELIMINATED_SPECTATORS
+        );
         for (ServerPlayer sp : level.players()) {
             ModMessages.sendToPlayer(pkt, sp);
         }
     }
 
-    @SubscribeEvent
-    public static void onLivingHurt(LivingHurtEvent event) {
-        if (friendlyFire) return;
-        if (event.getEntity() instanceof ServerPlayer victim
-                && event.getSource().getEntity() instanceof ServerPlayer attacker
-                && !victim.getUUID().equals(attacker.getUUID())
-                && areTeammates(victim, attacker)) {
+    // =========================================================================
+    // ПОЛНАЯ ЗАЩИТА СОЮЗНИКОВ ОТ УРОНА И ПОЛОМКИ БРОНИ (3 УРОВНЯ ПЕРЕХВАТА!)
+    // =========================================================================
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onAttackEntity(AttackEntityEvent event) {
+        if (event.getTarget() instanceof Player victim && areTeammates(event.getEntity(), victim)) {
             event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onLivingAttack(LivingAttackEvent event) {
+        if (event.getEntity() instanceof Player victim && isFriendlyDamage(victim, event.getSource())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onLivingHurt(LivingHurtEvent event) {
+        if (event.getEntity() instanceof Player victim && isFriendlyDamage(victim, event.getSource())) {
+            event.setCanceled(true);
+        }
+    }
+
+    // При респавне игрока с 0 жизней — переводим в Наблюдателя и переносим к живому напарнику!
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer sp)) return;
+        if (!isEliminatedSpectator(sp.getUUID())) return;
+
+        ServerLevel level = sp.serverLevel();
+        level.getServer().execute(() -> {
+            if (!isEliminatedSpectator(sp.getUUID())) return;
+            sp.setGameMode(GameType.SPECTATOR);
+            ServerPlayer mate = findAliveTeammate(sp);
+            if (mate != null) {
+                sp.teleportTo(mate.serverLevel(), mate.getX(), mate.getY() + 1.8, mate.getZ(), mate.getYRot(), mate.getXRot());
+                sp.setCamera(mate);
+                sp.displayClientMessage(Component.literal(
+                        "§7[НАБЛЮДАТЕЛЬ] §fВы наблюдаете за §a" + mate.getGameProfile().getName()
+                                + "§f. Он может возродить вас на Станции покупок!"), false);
+            } else {
+                sp.displayClientMessage(Component.literal("§c[НАБЛЮДАТЕЛЬ] §7Ваши жизни закончились!"), false);
+            }
+        });
+    }
+
+    // Если напарник, за которым наблюдает игрок, погиб — переключаем камеру на другого живого напарника
+    @SubscribeEvent
+    public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        if (!(event.player instanceof ServerPlayer sp)) return;
+        if (sp.tickCount % 20 != 0) return;
+
+        if (matchActive && isEliminatedSpectator(sp.getUUID())) {
+            if (!sp.isSpectator()) sp.setGameMode(GameType.SPECTATOR);
+            Entity cam = sp.getCamera();
+            if (cam == sp || !cam.isAlive() || (cam instanceof ServerPlayer cp && cp.isSpectator())) {
+                ServerPlayer mate = findAliveTeammate(sp);
+                if (mate != null && sp.distanceToSqr(mate) > 90.0 * 90.0) {
+                    sp.teleportTo(mate.serverLevel(), mate.getX(), mate.getY() + 2.0, mate.getZ(), mate.getYRot(), 0.0F);
+                }
+            }
         }
     }
 
     @SubscribeEvent
     public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
-            ModMessages.sendToPlayer(new SyncTeamsS2CPacket(maxTeamSize, friendlyFire, PLAYER_TEAMS), sp);
+            PLAYER_NAMES.put(sp.getUUID(), sp.getGameProfile().getName());
+            if (!PLAYER_LIVES.containsKey(sp.getUUID())) {
+                PLAYER_LIVES.put(sp.getUUID(), maxLivesPerPlayer);
+            }
+            broadcastTeams(sp.serverLevel());
         }
     }
 
     @SubscribeEvent
     public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp && matchActive) {
-            ALIVE_PARTICIPANTS.remove(sp.getUUID());
+            MATCH_PARTICIPANTS.remove(sp.getUUID());
+            ELIMINATED_SPECTATORS.remove(sp.getUUID());
             checkVictoryCondition(sp.serverLevel());
+            broadcastTeams(sp.serverLevel());
         }
     }
 }

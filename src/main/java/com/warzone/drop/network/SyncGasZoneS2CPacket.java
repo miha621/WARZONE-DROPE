@@ -14,12 +14,13 @@ public class SyncGasZoneS2CPacket {
     private final float currentRadius, startRadius, targetRadius;
     private final int stage, totalStages;
     private final boolean shrinking;
+    private final boolean finished;
     private final int timerTicks, maxTicks;
     private final float baseDamage;
 
     public SyncGasZoneS2CPacket(boolean active, double centerX, double centerZ,
                                 float currentRadius, float startRadius, float targetRadius,
-                                int stage, int totalStages, boolean shrinking,
+                                int stage, int totalStages, boolean shrinking, boolean finished,
                                 int timerTicks, int maxTicks, float baseDamage) {
         this.active = active;
         this.centerX = centerX;
@@ -30,6 +31,7 @@ public class SyncGasZoneS2CPacket {
         this.stage = stage;
         this.totalStages = totalStages;
         this.shrinking = shrinking;
+        this.finished = finished;
         this.timerTicks = timerTicks;
         this.maxTicks = Math.max(1, maxTicks);
         this.baseDamage = baseDamage;
@@ -45,6 +47,7 @@ public class SyncGasZoneS2CPacket {
         this.stage = buf.readInt();
         this.totalStages = buf.readInt();
         this.shrinking = buf.readBoolean();
+        this.finished = buf.readBoolean();
         this.timerTicks = buf.readInt();
         this.maxTicks = Math.max(1, buf.readInt());
         this.baseDamage = buf.readFloat();
@@ -60,6 +63,7 @@ public class SyncGasZoneS2CPacket {
         buf.writeInt(stage);
         buf.writeInt(totalStages);
         buf.writeBoolean(shrinking);
+        buf.writeBoolean(finished);
         buf.writeInt(timerTicks);
         buf.writeInt(maxTicks);
         buf.writeFloat(baseDamage);
@@ -68,6 +72,6 @@ public class SyncGasZoneS2CPacket {
     public void handle(Supplier<NetworkEvent.Context> ctx) {
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
                 ClientDropState.updateGasZone(active, centerX, centerZ, currentRadius, startRadius, targetRadius,
-                        stage, totalStages, shrinking, timerTicks, maxTicks, baseDamage));
+                        stage, totalStages, shrinking, finished, timerTicks, maxTicks, baseDamage));
     }
 }

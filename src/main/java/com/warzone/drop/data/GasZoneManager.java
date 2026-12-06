@@ -66,6 +66,7 @@ public class GasZoneManager {
     private static int currentStage = 1;
     private static int totalStages = 4;
     private static boolean shrinking = false;
+    private static boolean zoneFinished = false;
     private static int stageTimerTicks = 0;
     private static int stageMaxTicks = 1;
     private static float baseDamage = 1.0F;
@@ -74,6 +75,10 @@ public class GasZoneManager {
     private static int syncCounter = 0;
 
     public static boolean isActive() { return active; }
+    public static boolean isZoneFinished() { return zoneFinished; }
+    public static double getCenterX() { return centerX; }
+    public static double getCenterZ() { return centerZ; }
+    public static float getCurrentRadius() { return currentRadius; }
 
     public static void updateConfig(double cx, double cz, float startR, float finalR, int stages, int waitSec, int shrinkSec, float baseDmg) {
         hasCustomCenter = true;
@@ -99,6 +104,7 @@ public class GasZoneManager {
         updateConfig(cx, cz, startR, finalR, stages, waitSec, shrinkSec, baseDmg);
 
         active = true;
+        zoneFinished = false;
         activeLevel = level;
         centerX = cx;
         centerZ = cz;
@@ -134,6 +140,7 @@ public class GasZoneManager {
 
     public static void stopZone(ServerLevel level) {
         active = false;
+        zoneFinished = false;
         activeLevel = null;
         if (level != null) {
             for (ServerPlayer sp : level.players()) {
@@ -239,42 +246,59 @@ public class GasZoneManager {
     public static void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !active || activeLevel == null) return;
 
-        if (stageTimerTicks > 0) stageTimerTicks--;
+        if (!zoneFinished) {
+            if (stageTimerTicks > 0) stageTimerTicks--;
 
-        if (!shrinking) {
-            if (stageTimerTicks <= 0) {
-                shrinking = true;
-                stageMaxTicks = shrinkTicks;
-                stageTimerTicks = shrinkTicks;
-                broadcastZone(activeLevel);
-                for (ServerPlayer sp : activeLevel.players()) {
-                    sp.playNotifySound(ModSounds.RED_BEEP.get(), SoundSource.AMBIENT, 0.9F, 0.75F);
-                    sp.displayClientMessage(Component.literal(
-                            String.format("§c[ГАЗ НАСТУПАЕТ!] §fСтадия %d/%d — урон §e×%.0f (%.1f HP/с)!",
-                                    currentStage, totalStages, getDamageMultiplier(), getCurrentDamage())), true);
-                }
-            }
-        } else {
-            float progress = 1.0F - (stageTimerTicks / (float) Math.max(1, stageMaxTicks));
-            currentRadius = Mth.lerp(Mth.clamp(progress, 0.0F, 1.0F), stageStartRadius, stageTargetRadius);
-
-            if (stageTimerTicks <= 0) {
-                currentRadius = stageTargetRadius;
-                if (currentStage < totalStages) {
-                    beginStage(currentStage + 1);
-                    broadcastZone(activeLevel);
-                    for (ServerPlayer sp : activeLevel.players()) {
-                        sp.displayClientMessage(Component.literal(
-                                String.format("§e[СТАДИЯ %d/%d] §fУрон газа удвоен: §c×%.0f (%.1f HP/с)!",
-                                        currentStage, totalStages, getDamageMultiplier(), getCurrentDamage())), true);
+            if (!shrinking) {
+                if (stageTimerTicks <= 0) {
+                    if (currentRadius <= cfgFinalRadius + 0.01F) {
+                        currentRadius = cfgFinalRadius;
+                        stageStartRadius = cfgFinalRadius;
+                        stageTargetRadius = cfgFinalRadius;
+                        shrinking = false;
+                        zoneFinished = true;
+                        stageTimerTicks = 0;
+                        broadcastZone(activeLevel);
+                    } else {
+                        shrinking = true;
+                        stageMaxTicks = shrinkTicks;
+                        stageTimerTicks = shrinkTicks;
+                        broadcastZone(activeLevel);
+                        for (ServerPlayer sp : activeLevel.players()) {
+                            sp.playNotifySound(ModSounds.RED_BEEP.get(), SoundSource.AMBIENT, 0.9F, 0.75F);
+                            sp.displayClientMessage(Component.literal(
+                                    String.format("§c[ГАЗ НАСТУПАЕТ!] §fСтадия %d/%d — урон §e×%.0f (%.1f HP/с)!",
+                                            currentStage, totalStages, getDamageMultiplier(), getCurrentDamage())), true);
+                        }
                     }
-                } else {
-                    shrinking = false;
-                    stageTimerTicks = 0;
-                    broadcastZone(activeLevel);
-                    for (ServerPlayer sp : activeLevel.players()) {
-                        sp.displayClientMessage(Component.literal(
-                                String.format("§a[ЗОНА ОСТАНОВИЛАСЬ] §fФинальный радиус: %.0fм от центра!", currentRadius)), true);
+                }
+            } else {
+                float progress = 1.0F - (stageTimerTicks / (float) Math.max(1, stageMaxTicks));
+                currentRadius = Math.max(cfgFinalRadius, Mth.lerp(Mth.clamp(progress, 0.0F, 1.0F), stageStartRadius, stageTargetRadius));
+
+                if (stageTimerTicks <= 0 || currentRadius <= cfgFinalRadius + 0.01F) {
+                    currentRadius = (currentStage >= totalStages) ? cfgFinalRadius : stageTargetRadius;
+                    if (currentStage < totalStages && currentRadius > cfgFinalRadius + 0.01F) {
+                        beginStage(currentStage + 1);
+                        broadcastZone(activeLevel);
+                        for (ServerPlayer sp : activeLevel.players()) {
+                            sp.displayClientMessage(Component.literal(
+                                    String.format("§e[СТАДИЯ %d/%d] §fУрон газа удвоен: §c×%.0f (%.1f HP/с)!",
+                                            currentStage, totalStages, getDamageMultiplier(), getCurrentDamage())), true);
+                        }
+                    } else {
+                        // Полная остановка на финальном радиусе — больше никогда не пульсирует!
+                        currentRadius = cfgFinalRadius;
+                        stageStartRadius = cfgFinalRadius;
+                        stageTargetRadius = cfgFinalRadius;
+                        shrinking = false;
+                        zoneFinished = true;
+                        stageTimerTicks = 0;
+                        broadcastZone(activeLevel);
+                        for (ServerPlayer sp : activeLevel.players()) {
+                            sp.displayClientMessage(Component.literal(
+                                    String.format("§a[ЗОНА ОСТАНОВИЛАСЬ] §fФинальный радиус: %.0fм от центра!", currentRadius)), true);
+                        }
                     }
                 }
             }
@@ -343,7 +367,7 @@ public class GasZoneManager {
     private static void broadcastZone(ServerLevel level) {
         SyncGasZoneS2CPacket pkt = new SyncGasZoneS2CPacket(
                 active, centerX, centerZ, currentRadius, stageStartRadius, stageTargetRadius,
-                currentStage, totalStages, shrinking, stageTimerTicks, stageMaxTicks, baseDamage
+                currentStage, totalStages, shrinking, zoneFinished, stageTimerTicks, stageMaxTicks, baseDamage
         );
         for (ServerPlayer sp : level.players()) {
             ModMessages.sendToPlayer(pkt, sp);
@@ -356,7 +380,7 @@ public class GasZoneManager {
             if (!active) tryAutoUnequipGasMask(sp, true);
             ModMessages.sendToPlayer(new SyncGasZoneS2CPacket(
                     active, centerX, centerZ, currentRadius, stageStartRadius, stageTargetRadius,
-                    currentStage, totalStages, shrinking, stageTimerTicks, stageMaxTicks, baseDamage
+                    currentStage, totalStages, shrinking, zoneFinished, stageTimerTicks, stageMaxTicks, baseDamage
             ), sp);
         }
     }
@@ -370,11 +394,12 @@ public class GasZoneManager {
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (!active || activeLevel == null) return;
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
+        if (TeamManager.isEliminatedSpectator(sp.getUUID())) return;
 
         // Сразу синхронизируем состояние зоны новому клиенту после респавна
         ModMessages.sendToPlayer(new SyncGasZoneS2CPacket(
                 active, centerX, centerZ, currentRadius, stageStartRadius, stageTargetRadius,
-                currentStage, totalStages, shrinking, stageTimerTicks, stageMaxTicks, baseDamage
+                currentStage, totalStages, shrinking, zoneFinished, stageTimerTicks, stageMaxTicks, baseDamage
         ), sp);
 
         // Даём 4 секунды краткой защиты от газа при возрождении
@@ -410,7 +435,7 @@ public class GasZoneManager {
         }
     }
 
-    private static double[] findSafePointInsideZone(ServerLevel level) {
+    public static double[] findSafePointInsideZone(ServerLevel level) {
         double maxSpawnR = currentRadius > 16.0 ? Math.min(currentRadius * 0.55, currentRadius - 12.0) : Math.max(0.0, currentRadius * 0.35);
 
         for (int attempt = 0; attempt < 10; attempt++) {

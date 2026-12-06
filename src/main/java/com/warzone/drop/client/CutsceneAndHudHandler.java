@@ -46,9 +46,13 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Mod.EventBusSubscriber(modid = WarzoneDropMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public class CutsceneAndHudHandler {
@@ -678,30 +682,23 @@ public class CutsceneAndHudHandler {
             }
         }
 
-        // 4. Индикатор своей Команды + Газовой зоны слева вверху
-        int myTeam = ClientDropState.getPlayerTeam(player.getUUID());
-        int topY = 10;
-        if (myTeam > 0) {
-            String tc = TeamManager.TEAM_FORMATS[myTeam].toString();
-            g.fill(10, topY, 166, topY + 15, 0xBB0A1218);
-            g.renderOutline(10, topY, 156, 15, 0xFF000000 | TeamManager.TEAM_RGB[myTeam]);
-            g.drawString(mc.font, tc + "★ КОМАНДА #" + myTeam + " §7(макс " + ClientDropState.maxTeamSize + ")", 16, topY + 4, 0xFFFFFF);
-            topY += 18;
-        }
-
+        // 4. Газовая зона в левом верхнем углу (чисто, без списка тимы)
         if (ClientDropState.zoneActive) {
-            int bx = 10, by = topY, bw = 156, bh = 52;
+            int bx = 10, by = 10, bw = 158, bh = 52;
             g.fill(bx, by, bx + bw, by + bh, 0xBB08140C);
             g.renderOutline(bx, by, bw, bh, ClientDropState.zoneShrinking ? 0xFFE84238 : 0xFF38E868);
 
             double mult = Math.pow(2.0, Math.min(20, Math.max(0, ClientDropState.zoneStage - 1)));
             float dmg = (float) (ClientDropState.zoneBaseDamage * mult);
             int sec = Math.max(0, (ClientDropState.zoneTimerTicks + 19) / 20);
-            String stateStr = ClientDropState.zoneShrinking ? "§cСУЖЕНИЕ!" : "§aДО СУЖЕНИЯ:";
 
             g.drawString(mc.font, String.format("§a☢ ЗОНА §f%d/%d  §c×%.0f (%.1f)",
                     ClientDropState.zoneStage, ClientDropState.zoneTotalStages, mult, dmg), bx + 6, by + 5, 0xFFFFFF);
-            g.drawString(mc.font, String.format("%s §e%d:%02d", stateStr, sec / 60, sec % 60), bx + 6, by + 18, 0xFFFFFF);
+
+            String timerLine = ClientDropState.zoneFinished
+                    ? String.format("§aЗОНА ОСТАНОВЛЕНА §f(%.0fм)", curR)
+                    : String.format("%s §e%d:%02d", ClientDropState.zoneShrinking ? "§cСУЖЕНИЕ!" : "§aДО СУЖЕНИЯ:", sec / 60, sec % 60);
+            g.drawString(mc.font, timerLine, bx + 6, by + 18, 0xFFFFFF);
 
             double distToCenter = Math.hypot(player.getX() - ClientDropState.zoneCenterX, player.getZ() - ClientDropState.zoneCenterZ);
             double distEdge = curR - distToCenter;
@@ -716,26 +713,53 @@ public class CutsceneAndHudHandler {
             renderUavMinimap(mc, g, player, w - 88, 10, 78);
         }
 
-        if (!mask.isEmpty()) {
-            int ticks = GasMaskItem.getFilterTicks(mask);
-            int gx = w - 122, gy = h - 36, gw = 112, gh = 26;
-            g.fill(gx, gy, gx + gw, gy + gh, 0xBB0A120E);
-            g.renderOutline(gx, gy, gw, gh, ticks > 0 ? 0xFF38E868 : 0xFFE83838);
-            g.drawString(mc.font, ticks > 0 ? "§aПРОТИВОГАЗ §f" + GasMaskItem.formatTime(ticks) : "§cФИЛЬТР СЛОМАН!", gx + 6, gy + 4, 0xFFFFFF);
-            float frac = ticks / (float) GasMaskItem.MAX_FILTER_TICKS;
-            g.fill(gx + 6, gy + 16, gx + gw - 6, gy + 21, 0xFF1A241E);
-            int barCol = ticks <= 0 ? 0xFFE83838 : (frac < 0.25F ? 0xFFF5A824 : 0xFF38E868);
-            g.fill(gx + 6, gy + 16, gx + 6 + (int) ((gw - 12) * frac), gy + 21, barCol);
-        }
+        // 5. СПИСОК СВОЕЙ КОМАНДЫ В ЛЕВОМ НИЖНЕМ УГЛУ (никнеймы, жизни, статус!)
+        renderTeamRosterBottomLeft(mc, g, player, h);
 
+        // 6. ТАБЛИЧКА КИЛЛОВ СПРАВА ПО ЦЕНТРУ КРАЯ МОНИТОРА!
+        renderKillsTableRightCenter(mc, g, player, w, h);
+
+        // 7. 3 СИНИХ СЛОТА БРОНЕПЛАСТИН + МАЛЕНЬКАЯ ЗЕЛЁНАЯ ПОЛОСКА ПРОТИВОГАЗА НАД ИКОНКАМИ БРОНИ!
+        boolean hasVanillaArmor = player.getArmorValue() > 0;
+        int platesY = hasVanillaArmor ? (h - 56) : (h - 49);
         if (ClientDropState.localArmorPoints > 0) {
-            int startX = w / 2 - 91, barY = h - 49, segW = 26;
+            int startX = w / 2 - 91, segW = 26;
             for (int i = 0; i < 3; i++) {
                 int sx = startX + i * (segW + 3);
                 int segPts = Mth.clamp(ClientDropState.localArmorPoints - i * 50, 0, 50);
-                g.fill(sx - 1, barY - 1, sx + segW + 1, barY + 6, 0xCC0A1420);
-                g.fill(sx, barY, sx + (int) (segW * (segPts / 50.0F)), barY + 5, 0xFF32A8FF);
+                g.fill(sx - 1, platesY - 1, sx + segW + 1, platesY + 5, 0xCC0A1420);
+                g.fill(sx, platesY, sx + (int) (segW * (segPts / 50.0F)), platesY + 4, 0xFF32A8FF);
             }
+        }
+
+        // Маленькая компактная зелёная полоска противогаза строго над иконками брони (слева над хотбаром)
+        if (!mask.isEmpty() && !player.isSpectator()) {
+            int ticks = GasMaskItem.getFilterTicks(mask);
+            float frac = Mth.clamp(ticks / (float) GasMaskItem.MAX_FILTER_TICKS, 0.0F, 1.0F);
+            int barX = w / 2 - 91;
+            int barW = 81;
+            int barH = 4;
+            int barY;
+            if (ClientDropState.localArmorPoints > 0) {
+                barY = platesY - 7;
+            } else if (hasVanillaArmor) {
+                barY = h - 55;
+            } else {
+                barY = h - 46;
+            }
+
+            g.fill(barX - 1, barY - 1, barX + barW + 1, barY + barH + 1, 0xCC08120B);
+            int fillCol = ticks <= 0 ? 0xFFE83838 : (frac < 0.25F ? 0xFFF5A824 : 0xFF38E868);
+            int fillW = (int) (barW * frac);
+            if (fillW > 0) {
+                g.fill(barX, barY, barX + fillW, barY + barH, fillCol);
+            } else {
+                // Красная тонкая метка при сломанном фильтре
+                g.fill(barX, barY, barX + 6, barY + barH, 0xFFE83838);
+            }
+            // Маленькое аккуратное время остатка сразу справа от полоски
+            String timeTxt = ticks > 0 ? ("§a" + GasMaskItem.formatTime(ticks)) : "§c0:00";
+            g.drawString(mc.font, timeTxt, barX + barW + 3, barY - 2, 0xFFFFFF);
         }
 
         int state = ClientDropState.getLocalState();
@@ -753,6 +777,121 @@ public class CutsceneAndHudHandler {
                 g.renderOutline(cx - 102, py - 2, 204, 15, 0xFF42E078);
                 g.drawCenteredString(mc.font, "§f[ §eSHIFT §f] — Отцепить парашют", cx, py + 2, 0xFFFFFF);
             }
+        }
+    }
+
+    private static void renderTeamRosterBottomLeft(Minecraft mc, GuiGraphics g, LocalPlayer local, int h) {
+        int myTeam = ClientDropState.getPlayerTeam(local.getUUID());
+        if (myTeam <= 0 && !ClientDropState.matchActive) return;
+
+        List<UUID> members = new ArrayList<>();
+        if (myTeam > 0) {
+            members.add(local.getUUID());
+            for (Map.Entry<UUID, Integer> e : ClientDropState.PLAYER_TEAMS.entrySet()) {
+                if (e.getValue() == myTeam && !e.getKey().equals(local.getUUID())) {
+                    members.add(e.getKey());
+                }
+            }
+        } else {
+            members.add(local.getUUID());
+        }
+
+        int rowH = 12;
+        int boxW = 148;
+        int boxH = 18 + members.size() * rowH;
+        int bx = 10;
+        int by = h - boxH - 10;
+
+        int borderCol = (myTeam >= 1 && myTeam <= TeamManager.MAX_TEAMS)
+                ? (0xFF000000 | TeamManager.TEAM_RGB[myTeam]) : 0xFF42E078;
+        String tc = (myTeam >= 1 && myTeam <= TeamManager.MAX_TEAMS)
+                ? TeamManager.TEAM_FORMATS[myTeam].toString() : "§a";
+
+        g.fill(bx, by, bx + boxW, by + boxH, 0xBB081016);
+        g.renderOutline(bx, by, boxW, boxH, borderCol);
+        String header = myTeam > 0
+                ? (tc + "★ КОМАНДА #" + myTeam + " §7(" + members.size() + "/" + ClientDropState.maxTeamSize + ")")
+                : "§a★ ОТРЯД (СОЛО)";
+        g.drawString(mc.font, header, bx + 5, by + 4, 0xFFFFFF);
+
+        int ry = by + 16;
+        for (UUID uid : members) {
+            String name = uid.equals(local.getUUID())
+                    ? local.getGameProfile().getName()
+                    : ClientDropState.PLAYER_NAMES.getOrDefault(uid, "Игрок");
+            if (name.length() > 11) name = name.substring(0, 11);
+
+            boolean isSpec = ClientDropState.isEliminatedSpectator(uid);
+            boolean isDowned = false;
+            if (mc.level != null) {
+                Player pl = mc.level.getPlayerByUUID(uid);
+                if (pl != null) isDowned = ClientDropState.isPlayerDowned(pl.getId());
+            }
+
+            int lives = ClientDropState.getPlayerLives(uid);
+            String status;
+            if (isSpec) {
+                status = "§7☠ НАБЛ.";
+            } else if (isDowned) {
+                status = "§c✚ НОК";
+            } else {
+                status = "§c♥§f" + lives;
+            }
+
+            String nameCol = isSpec ? "§7" : (uid.equals(local.getUUID()) ? "§f" : tc);
+            g.drawString(mc.font, nameCol + name, bx + 5, ry, 0xFFFFFF);
+            int sw = mc.font.width(status);
+            g.drawString(mc.font, status, bx + boxW - sw - 5, ry, 0xFFFFFF);
+            ry += rowH;
+        }
+    }
+
+    private static void renderKillsTableRightCenter(Minecraft mc, GuiGraphics g, LocalPlayer local, int w, int h) {
+        boolean show = ClientDropState.matchActive || ClientDropState.zoneActive || !ClientDropState.PLAYER_KILLS.isEmpty();
+        if (!show) return;
+
+        // Собираем всех игроков с киллами (+ себя, чтобы табличка всегда показывала ваш счёт)
+        Map<UUID, Integer> scoreMap = new HashMap<>(ClientDropState.PLAYER_KILLS);
+        scoreMap.putIfAbsent(local.getUUID(), 0);
+
+        List<Map.Entry<UUID, Integer>> sorted = new ArrayList<>(scoreMap.entrySet());
+        sorted.sort(Comparator.comparingInt((Map.Entry<UUID, Integer> e) -> e.getValue()).reversed()
+                .thenComparing(e -> e.getKey().equals(local.getUUID()) ? 0 : 1));
+
+        int maxRows = Math.min(6, sorted.size());
+        int rowH = 11;
+        int boxW = 118;
+        int boxH = 18 + maxRows * rowH;
+        int bx = w - boxW - 6;
+        int by = h / 2 - boxH / 2; // Строго справа по центру монитора!
+
+        g.fill(bx, by, bx + boxW, by + boxH, 0xBB0A0F14);
+        g.renderOutline(bx, by, boxW, boxH, 0xCCF5C838);
+
+        int myKills = ClientDropState.getPlayerKills(local.getUUID());
+        g.drawString(mc.font, "§e☠ КИЛЛЫ", bx + 5, by + 4, 0xFFFFFF);
+        String myKStr = "§aВы: " + myKills;
+        g.drawString(mc.font, myKStr, bx + boxW - mc.font.width(myKStr) - 5, by + 4, 0xFFFFFF);
+
+        int ry = by + 16;
+        for (int i = 0; i < maxRows; i++) {
+            Map.Entry<UUID, Integer> entry = sorted.get(i);
+            UUID uid = entry.getKey();
+            int kills = entry.getValue();
+
+            String name = uid.equals(local.getUUID())
+                    ? local.getGameProfile().getName()
+                    : ClientDropState.PLAYER_NAMES.getOrDefault(uid, "Игрок");
+            if (name.length() > 11) name = name.substring(0, 11);
+
+            int t = ClientDropState.getPlayerTeam(uid);
+            String col = (t >= 1 && t <= TeamManager.MAX_TEAMS) ? TeamManager.TEAM_FORMATS[t].toString() : "§f";
+            if (uid.equals(local.getUUID())) col = "§e";
+
+            g.drawString(mc.font, col + name, bx + 5, ry, 0xFFFFFF);
+            String kStr = "§f" + kills;
+            g.drawString(mc.font, kStr, bx + boxW - mc.font.width(kStr) - 5, ry, 0xFFFFFF);
+            ry += rowH;
         }
     }
 

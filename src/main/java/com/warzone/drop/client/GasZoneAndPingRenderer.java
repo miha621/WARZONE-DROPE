@@ -161,10 +161,12 @@ public class GasZoneAndPingRenderer {
                         float c1 = COS_TBL[i], s1 = SIN_TBL[i];
                         float c2 = COS_TBL[i + 1], s2 = SIN_TBL[i + 1];
 
-                        float billow1 = Mth.sin(time * spd * 1.4F + i * 0.72F + layer * 2.1F) * (0.95F + layer * 0.5F);
-                        float billow2 = Mth.sin(time * spd * 1.4F + (i + 1) * 0.72F + layer * 2.1F) * (0.95F + layer * 0.5F);
-                        float swirl1 = Mth.cos(time * spd * 0.9F - i * 0.45F + layer) * 1.15F;
-                        float swirl2 = Mth.cos(time * spd * 0.9F - (i + 1) * 0.45F + layer) * 1.15F;
+                        // Когда зона дошла до стоп-радиуса — стена стоит абсолютно ровно и НЕ пульсирует!
+                        float waveAmp = ClientDropState.zoneFinished ? 0.0F : 1.0F;
+                        float billow1 = waveAmp * Mth.sin(time * spd * 1.4F + i * 0.72F + layer * 2.1F) * (0.95F + layer * 0.5F);
+                        float billow2 = waveAmp * Mth.sin(time * spd * 1.4F + (i + 1) * 0.72F + layer * 2.1F) * (0.95F + layer * 0.5F);
+                        float swirl1 = waveAmp * Mth.cos(time * spd * 0.9F - i * 0.45F + layer) * 1.15F;
+                        float swirl2 = waveAmp * Mth.cos(time * spd * 0.9F - (i + 1) * 0.45F + layer) * 1.15F;
 
                         float r1b = baseR + billow1, r2b = baseR + billow2;
                         float r1m = baseR + billow1 * 0.7F + swirl1, r2m = baseR + billow2 * 0.7F + swirl2;
@@ -174,8 +176,8 @@ public class GasZoneAndPingRenderer {
                         float x1m = (float) (cx + c1 * r1m), z1m = (float) (cz + s1 * r1m);
                         float x2m = (float) (cx + c2 * r2m), z2m = (float) (cz + s2 * r2m);
 
-                        float puff1 = 0.74F + 0.26F * Mth.sin(time * 0.06F + i * 0.9F + layer * 1.7F);
-                        float puff2 = 0.74F + 0.26F * Mth.sin(time * 0.06F + (i + 1) * 0.9F + layer * 1.7F);
+                        float puff1 = ClientDropState.zoneFinished ? 0.92F : (0.74F + 0.26F * Mth.sin(time * 0.06F + i * 0.9F + layer * 1.7F));
+                        float puff2 = ClientDropState.zoneFinished ? 0.92F : (0.74F + 0.26F * Mth.sin(time * 0.06F + (i + 1) * 0.9F + layer * 1.7F));
 
                         // Нижний густой клубящийся ярус
                         buf.vertex(m, x1b, yBot, z1b).color(cr * 0.85F, cg * 0.90F, cb * 0.85F, aBase * 1.20F * puff1).endVertex();
