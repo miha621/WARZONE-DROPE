@@ -2,6 +2,7 @@ package com.warzone.drop.item;
 
 import com.warzone.drop.WarzoneDropMod;
 import com.warzone.drop.block.ModBlocks;
+import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Rarity;
@@ -56,6 +57,26 @@ public class ModItems {
 
     public static final RegistryObject<Item> WARZONE_CASH =
             ITEMS.register("warzone_cash", WarzoneCashItem::new);
+
+    // Комплект 3D-брони «Никто» (Фото 2)
+    public static final RegistryObject<Item> NIKTO_HELMET =
+            ITEMS.register("nikto_helmet", () -> new TacticalArmorItem(ModArmorMaterials.NIKTO, ArmorItem.Type.HELMET, false));
+    public static final RegistryObject<Item> NIKTO_CHESTPLATE =
+            ITEMS.register("nikto_chestplate", () -> new TacticalArmorItem(ModArmorMaterials.NIKTO, ArmorItem.Type.CHESTPLATE, false));
+    public static final RegistryObject<Item> NIKTO_LEGGINGS =
+            ITEMS.register("nikto_leggings", () -> new TacticalArmorItem(ModArmorMaterials.NIKTO, ArmorItem.Type.LEGGINGS, false));
+    public static final RegistryObject<Item> NIKTO_BOOTS =
+            ITEMS.register("nikto_boots", () -> new TacticalArmorItem(ModArmorMaterials.NIKTO, ArmorItem.Type.BOOTS, false));
+
+    // Комплект 3D-брони «Гоуст» (Фото 3)
+    public static final RegistryObject<Item> GHOST_HELMET =
+            ITEMS.register("ghost_helmet", () -> new TacticalArmorItem(ModArmorMaterials.GHOST, ArmorItem.Type.HELMET, true));
+    public static final RegistryObject<Item> GHOST_CHESTPLATE =
+            ITEMS.register("ghost_chestplate", () -> new TacticalArmorItem(ModArmorMaterials.GHOST, ArmorItem.Type.CHESTPLATE, true));
+    public static final RegistryObject<Item> GHOST_LEGGINGS =
+            ITEMS.register("ghost_leggings", () -> new TacticalArmorItem(ModArmorMaterials.GHOST, ArmorItem.Type.LEGGINGS, true));
+    public static final RegistryObject<Item> GHOST_BOOTS =
+            ITEMS.register("ghost_boots", () -> new TacticalArmorItem(ModArmorMaterials.GHOST, ArmorItem.Type.BOOTS, true));
 
     public static void register(IEventBus bus) {
         ITEMS.register(bus);

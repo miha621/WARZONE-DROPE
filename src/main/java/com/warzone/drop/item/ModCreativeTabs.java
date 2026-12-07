@@ -38,6 +38,17 @@ public class ModCreativeTabs {
                         output.accept(ModItems.UAV_TABLET.get());
                         output.accept(ModItems.LOADOUT_MARKER.get());
                         output.accept(ModItems.WARZONE_CASH.get());
+
+                        // Объёмные 3D-комплекты брони оперативников: «Никто» и «Гоуст»
+                        output.accept(ModItems.NIKTO_HELMET.get());
+                        output.accept(ModItems.NIKTO_CHESTPLATE.get());
+                        output.accept(ModItems.NIKTO_LEGGINGS.get());
+                        output.accept(ModItems.NIKTO_BOOTS.get());
+
+                        output.accept(ModItems.GHOST_HELMET.get());
+                        output.accept(ModItems.GHOST_CHESTPLATE.get());
+                        output.accept(ModItems.GHOST_LEGGINGS.get());
+                        output.accept(ModItems.GHOST_BOOTS.get());
                     })
                     .build());
 

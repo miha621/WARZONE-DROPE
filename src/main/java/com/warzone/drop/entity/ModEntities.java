@@ -44,6 +44,14 @@ public class ModEntities {
                             .updateInterval(2)
                             .build("loadout_crate"));
 
+    public static final RegistryObject<EntityType<GulagBossEntity>> GULAG_BOSS =
+            ENTITY_TYPES.register("gulag_boss", () ->
+                    EntityType.Builder.<GulagBossEntity>of(GulagBossEntity::new, MobCategory.MONSTER)
+                            .sized(0.78F, 2.08F)
+                            .clientTrackingRange(12)
+                            .updateInterval(2)
+                            .build("gulag_boss"));
+
     public static final RegistryObject<EntityType<CutsceneCameraEntity>> CUTSCENE_CAMERA =
             ENTITY_TYPES.register("cutscene_camera", () ->
                     EntityType.Builder.<CutsceneCameraEntity>of(CutsceneCameraEntity::new, MobCategory.MISC)

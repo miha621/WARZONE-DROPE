@@ -143,15 +143,22 @@ public class GulagControlScreen extends Screen {
             this.onClose();
         }).bounds(rx, panelTop + 191, rw, 22).build());
 
+        this.addRenderableWidget(Button.builder(Component.literal("§c🗑 Удалить арену с карты"), b -> {
+            ModMessages.sendToServer(new ConfigureGulagC2SPacket(
+                    gulagX, gulagY, gulagZ, gulagEnabled, false, false, true,
+                    ConfigureGulagC2SPacket.MODE_DELETE_ARENA));
+            this.onClose();
+        }).bounds(rx, panelTop + 217, rw, 18).build());
+
         this.addRenderableWidget(Button.builder(Component.literal("§7↺ Авто-позиция"), b -> {
             ModMessages.sendToServer(new ConfigureGulagC2SPacket(
                     gulagX, gulagY, gulagZ, gulagEnabled, false, false, true,
                     ConfigureGulagC2SPacket.MODE_RESET_AUTO));
             this.onClose();
-        }).bounds(rx, panelTop + 220, halfW, 18).build());
+        }).bounds(rx, panelTop + 240, halfW, 17).build());
 
         this.addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> this.onClose())
-                .bounds(rx + halfW + 4, panelTop + 220, halfW, 18).build());
+                .bounds(rx + halfW + 4, panelTop + 240, halfW, 17).build());
     }
 
     private EditBox makeBox(int x, int y, int w, String val) {

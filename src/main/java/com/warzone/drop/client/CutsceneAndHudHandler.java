@@ -516,11 +516,11 @@ public class CutsceneAndHudHandler {
         Vec3 camPos = new Vec3(ax + stepSwayX, ay + 1.60 + stepBobY, zCoord);
         Vec3 lookTarget = new Vec3(ax + lookLatOffset, ay + 1.52 + lookPitchOffset, zCoord + fwdZ * 4.5);
 
-        float wakeRoll = prog < 0.18F ? (1.0F - prog / 0.18F) * 8.0F : 0.0F;
-        float walkRoll = Mth.sin(elapsed * 0.24F) * 1.65F * bobAmp;
-        float roll = wakeRoll + walkRoll + shoveTilt;
+        float wakeRoll = prog < 0.18F ? (1.0F - smoothstep(prog / 0.18F)) * 5.5F : 0.0F;
+        float walkRoll = Mth.sin(elapsed * 0.24F) * 1.15F * bobAmp;
+        float roll = wakeRoll + walkRoll + shoveTilt * 0.70F;
 
-        applySmoothCutsceneCamera(mc, camPos, lookTarget, roll, 0.14F, player.tickCount, snap);
+        applySmoothCutsceneCamera(mc, camPos, lookTarget, roll, 0.0F, player.tickCount, snap);
     }
 
     private static void updateStandaloneMissileCamera(Minecraft mc, GasMissileEntity missile) {
@@ -574,16 +574,20 @@ public class CutsceneAndHudHandler {
 
         if (snap) {
             cameraDummy.xo = camPos.x; cameraDummy.yo = camPos.y; cameraDummy.zo = camPos.z;
+            cameraDummy.setPosRaw(camPos.x, camPos.y, camPos.z);
             prevCamYaw = newYaw; prevCamPitch = newPitch; prevCamRoll = newRoll;
+            targetCamYaw = newYaw; targetCamPitch = newPitch; targetCamRoll = newRoll;
         } else {
             cameraDummy.xo = cameraDummy.getX(); cameraDummy.yo = cameraDummy.getY(); cameraDummy.zo = cameraDummy.getZ();
+            double sx = Mth.lerp(0.65, cameraDummy.getX(), camPos.x);
+            double sy = Mth.lerp(0.65, cameraDummy.getY(), camPos.y);
+            double sz = Mth.lerp(0.65, cameraDummy.getZ(), camPos.z);
+            cameraDummy.setPosRaw(sx, sy, sz);
             prevCamYaw = targetCamYaw; prevCamPitch = targetCamPitch; prevCamRoll = targetCamRoll;
+            targetCamYaw = Mth.rotLerp(0.55F, targetCamYaw, newYaw);
+            targetCamPitch = Mth.lerp(0.55F, targetCamPitch, newPitch);
+            targetCamRoll = Mth.lerp(0.55F, targetCamRoll, newRoll);
         }
-        cameraDummy.setPosRaw(camPos.x, camPos.y, camPos.z);
-
-        targetCamYaw = newYaw;
-        targetCamPitch = newPitch;
-        targetCamRoll = newRoll;
 
         cameraDummy.yRotO = prevCamYaw;
         cameraDummy.xRotO = prevCamPitch;

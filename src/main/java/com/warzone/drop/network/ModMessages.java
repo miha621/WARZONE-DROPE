@@ -17,7 +17,7 @@ public class ModMessages {
     public static void register() {
         SimpleChannel net = NetworkRegistry.ChannelBuilder
                 .named(new ResourceLocation(WarzoneDropMod.MOD_ID, "messages"))
-                .networkProtocolVersion(() -> "3.2")
+                .networkProtocolVersion(() -> "3.3")
                 .clientAcceptedVersions(s -> true)
                 .serverAcceptedVersions(s -> true)
                 .simpleChannel();
@@ -48,6 +48,8 @@ public class ModMessages {
                 .decoder(TestActionC2SPacket::new).encoder(TestActionC2SPacket::toBytes).consumerMainThread(TestActionC2SPacket::handle).add();
         net.messageBuilder(ConfigureGulagC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
                 .decoder(ConfigureGulagC2SPacket::new).encoder(ConfigureGulagC2SPacket::toBytes).consumerMainThread(ConfigureGulagC2SPacket::handle).add();
+        net.messageBuilder(ActivateUavC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
+                .decoder(ActivateUavC2SPacket::new).encoder(ActivateUavC2SPacket::toBytes).consumerMainThread(ActivateUavC2SPacket::handle).add();
 
         net.messageBuilder(SyncPlayerDropStateS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
                 .decoder(SyncPlayerDropStateS2CPacket::new).encoder(SyncPlayerDropStateS2CPacket::toBytes).consumerMainThread(SyncPlayerDropStateS2CPacket::handle).add();

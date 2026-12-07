@@ -9,64 +9,65 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 
 public enum ModArmorMaterials implements ArmorMaterial {
-    GAS_MASK("gas_mask", 30, 2, 10, SoundEvents.ARMOR_EQUIP_LEATHER, 0.5F, 0.0F);
+    GAS_MASK("gas_mask", 30, new int[]{2, 2, 2, 2}, 10, SoundEvents.ARMOR_EQUIP_LEATHER, 0.5F, 0.0F),
+    NIKTO("nikto", 38, new int[]{3, 6, 8, 3}, 14, SoundEvents.ARMOR_EQUIP_NETHERITE, 2.5F, 0.10F),
+    GHOST("ghost", 36, new int[]{3, 6, 8, 3}, 15, SoundEvents.ARMOR_EQUIP_DIAMOND, 2.0F, 0.05F);
+
+    private static final int[] BASE_DURABILITY = new int[]{13, 15, 16, 11};
 
     private final String name;
     private final int durabilityMultiplier;
-    private final int defense;
+    private final int[] defenseAmounts;
     private final int enchantability;
     private final SoundEvent equipSound;
     private final float toughness;
     private final float knockbackResistance;
 
-    ModArmorMaterials(String name, int durabilityMultiplier, int defense, int enchantability,
+    ModArmorMaterials(String name, int durabilityMultiplier, int[] defenseAmounts, int enchantability,
                       SoundEvent equipSound, float toughness, float knockbackResistance) {
         this.name = name;
         this.durabilityMultiplier = durabilityMultiplier;
-        this.defense = defense;
+        this.defenseAmounts = defenseAmounts;
         this.enchantability = enchantability;
         this.equipSound = equipSound;
         this.toughness = toughness;
         this.knockbackResistance = knockbackResistance;
     }
 
+    private int slotIndex(ArmorItem.Type type) {
+        return switch (type) {
+            case BOOTS -> 0;
+            case LEGGINGS -> 1;
+            case CHESTPLATE -> 2;
+            case HELMET -> 3;
+        };
+    }
+
     @Override
     public int getDurabilityForType(ArmorItem.Type type) {
-        return 11 * durabilityMultiplier;
+        return BASE_DURABILITY[slotIndex(type)] * durabilityMultiplier;
     }
 
     @Override
     public int getDefenseForType(ArmorItem.Type type) {
-        return defense;
+        return defenseAmounts[slotIndex(type)];
     }
 
     @Override
-    public int getEnchantmentValue() {
-        return enchantability;
-    }
+    public int getEnchantmentValue() { return enchantability; }
 
     @Override
-    public SoundEvent getEquipSound() {
-        return equipSound;
-    }
+    public SoundEvent getEquipSound() { return equipSound; }
 
     @Override
-    public Ingredient getRepairIngredient() {
-        return Ingredient.of(Items.IRON_INGOT);
-    }
+    public Ingredient getRepairIngredient() { return Ingredient.of(Items.IRON_INGOT); }
 
     @Override
-    public String getName() {
-        return WarzoneDropMod.MOD_ID + ":" + name;
-    }
+    public String getName() { return WarzoneDropMod.MOD_ID + ":" + name; }
 
     @Override
-    public float getToughness() {
-        return toughness;
-    }
+    public float getToughness() { return toughness; }
 
     @Override
-    public float getKnockbackResistance() {
-        return knockbackResistance;
-    }
+    public float getKnockbackResistance() { return knockbackResistance; }
 }

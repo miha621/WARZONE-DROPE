@@ -18,14 +18,10 @@ import net.minecraft.world.BossEvent;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.ai.attributes.AttributeInstance;
-import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.monster.Vindicator;
+import com.warzone.drop.entity.GulagBossEntity;
+import com.warzone.drop.entity.ModEntities;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -165,30 +161,33 @@ public class GulagManager {
         resetForNewMatch();
         if (!gulagEnabled) return;
 
-        if (hasCustomArena) {
-            int gx = arenaCenter.getX();
-            int gz = arenaCenter.getZ();
-            int gy = arenaCenter.getY();
-            if (autoSurfaceY && !useCustomBuilding) {
+        // Если первая арена ГУЛАГа уже стоит на карте — НЕ строим новую (экономим FPS и память)!
+        if (!autoArenaBuilt) {
+            if (hasCustomArena) {
+                int gx = arenaCenter.getX();
+                int gz = arenaCenter.getZ();
+                int gy = arenaCenter.getY();
+                if (autoSurfaceY && !useCustomBuilding) {
+                    sl.getChunk(gx >> 4, gz >> 4);
+                    int surfY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gx, gz);
+                    gy = Mth.clamp(surfY, sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
+                    arenaCenter = new BlockPos(gx, gy, gz);
+                }
+                if (!useCustomBuilding) {
+                    buildVerdanskGulagArena(sl, arenaCenter);
+                }
+                autoArenaBuilt = true;
+            } else {
+                int offset = Mth.clamp((int) (zoneRadius * 0.72F), 75, 220);
+                int gx = Mth.floor(mapCenterX) + offset;
+                int gz = Mth.floor(mapCenterZ) + offset;
                 sl.getChunk(gx >> 4, gz >> 4);
                 int surfY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gx, gz);
-                gy = Mth.clamp(surfY, sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
+                int gy = Mth.clamp(surfY, sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
                 arenaCenter = new BlockPos(gx, gy, gz);
-            }
-            if (!useCustomBuilding) {
                 buildVerdanskGulagArena(sl, arenaCenter);
+                autoArenaBuilt = true;
             }
-            autoArenaBuilt = true;
-        } else {
-            int offset = Mth.clamp((int) (zoneRadius * 0.72F), 75, 220);
-            int gx = Mth.floor(mapCenterX) + offset;
-            int gz = Mth.floor(mapCenterZ) + offset;
-            sl.getChunk(gx >> 4, gz >> 4);
-            int surfY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gx, gz);
-            int gy = Mth.clamp(surfY, sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
-            arenaCenter = new BlockPos(gx, gy, gz);
-            buildVerdanskGulagArena(sl, arenaCenter);
-            autoArenaBuilt = true;
         }
         for (ServerPlayer sp : sl.players()) {
             sp.displayClientMessage(Component.literal(
@@ -239,6 +238,9 @@ public class GulagManager {
             finalY = Mth.clamp(sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z),
                     sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
         }
+        if (autoArenaBuilt && !useCustomBuilding) {
+            clearArenaBlocks(sl, arenaCenter);
+        }
         arenaCenter = new BlockPos(x, finalY, z);
         if (!customBuilding) {
             buildVerdanskGulagArena(sl, arenaCenter);
@@ -261,6 +263,9 @@ public class GulagManager {
         sl.getChunk(gx >> 4, gz >> 4);
         int surfY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gx, gz);
         int gy = Mth.clamp(surfY, sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
+        if (autoArenaBuilt && !useCustomBuilding) {
+            clearArenaBlocks(sl, arenaCenter);
+        }
         arenaCenter = new BlockPos(gx, gy, gz);
         buildVerdanskGulagArena(sl, arenaCenter);
         autoArenaBuilt = true;
@@ -286,9 +291,55 @@ public class GulagManager {
         hasCustomArena = false;
         useCustomBuilding = false;
         autoSurfaceY = true;
-        autoArenaBuilt = false;
         TeamManager.broadcastTeams(sp.serverLevel());
         sp.displayClientMessage(Component.literal("§e[ГУЛАГ] §fВключена автоматическая тюремная арена Верданска!"), false);
+    }
+
+    /**
+     * Полностью удаляет построенную арену ГУЛАГа с карты (крепость, вышки и оба коридора),
+     * разгружая мир и ПК, и убирает маркер ГУЛАГа со спутниковой карты!
+     */
+    public static void deleteGulagArena(ServerPlayer sp) {
+        ServerLevel sl = sp.serverLevel();
+        activeLevel = sl;
+        forceStopAll(sl);
+
+        if (autoArenaBuilt && !useCustomBuilding) {
+            clearArenaBlocks(sl, arenaCenter);
+        }
+        autoArenaBuilt = false;
+        hasCustomArena = false;
+        useCustomBuilding = false;
+        TeamManager.broadcastTeams(sl);
+        sp.displayClientMessage(Component.literal("§c[ПУЛЬТ ГУЛАГа] §fАрена ГУЛАГа полностью удалена с карты!"), false);
+    }
+
+    private static void clearArenaBlocks(ServerLevel sl, BlockPos c) {
+        BlockState air = Blocks.AIR.defaultBlockState();
+        // 1. Очищаем основную крепость и 4 угловые вышки (-10..+10, -14..+14, y=0..16)
+        for (int dx = -10; dx <= 10; dx += 10) {
+            for (int dz = -28; dz <= 28; dz += 14) {
+                sl.getChunk((c.getX() + dx) >> 4, (c.getZ() + dz) >> 4);
+            }
+        }
+        for (int x = -10; x <= 10; x++) {
+            for (int z = -14; z <= 14; z++) {
+                for (int y = 0; y <= 16; y++) {
+                    sl.setBlock(c.offset(x, y, z), air, 2);
+                }
+            }
+        }
+        // 2. Очищаем северный и южный коридоры конвоя (x=-5..+5, dist=15..27, y=0..5)
+        for (int sign : new int[]{-1, 1}) {
+            for (int dist = 15; dist <= 27; dist++) {
+                int z = sign * dist;
+                for (int x = -5; x <= 5; x++) {
+                    for (int y = 0; y <= 5; y++) {
+                        sl.setBlock(c.offset(x, y, z), air, 2);
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -380,23 +431,40 @@ public class GulagManager {
         startDuelInternal(sl, player, opponent, true);
     }
 
+    private static boolean canPairAsEnemies(UUID a, UUID b) {
+        if (a == null || b == null || a.equals(b)) return false;
+        int teamA = TeamManager.getTeam(a);
+        int teamB = TeamManager.getTeam(b);
+        // Одиночки (команда 0) или игроки из ПРОТИВОПОЛОЖНЫХ команд могут драться 1 на 1!
+        return teamA == 0 || teamB == 0 || teamA != teamB;
+    }
+
+    private static ServerPlayer pollOpposingEnemy(ServerLevel sl, UUID requesterId) {
+        for (UUID candId : new ArrayList<>(WAIT_QUEUE)) {
+            if (!canPairAsEnemies(requesterId, candId)) continue;
+            ServerPlayer cand = sl.getServer().getPlayerList().getPlayer(candId);
+            if (cand != null && cand.isAlive() && isInGulag(candId)) {
+                WAIT_QUEUE.remove(candId);
+                return cand;
+            } else {
+                WAIT_QUEUE.remove(candId);
+            }
+        }
+        return null;
+    }
+
     private static void enqueueAndTryStart(ServerLevel sl, ServerPlayer player, boolean isTest) {
-        if (currentDuel == null && WAIT_QUEUE.isEmpty()) {
+        if (currentDuel == null) {
+            ServerPlayer enemy = pollOpposingEnemy(sl, player.getUUID());
+            if (enemy != null) {
+                startDuelInternal(sl, enemy, player, isTest);
+                return;
+            }
             WAIT_QUEUE.add(player.getUUID());
             soloWaitTicks = SOLO_BOSS_WAIT_TICKS;
             placeOnBalcony(sl, player);
             player.displayClientMessage(Component.literal(
-                    "§e[ГУЛАГ] §fВы на балконе ожидания. Ждём соперника (15с), иначе выйдет §cБосс-Охранник§f!"), false);
-        } else if (currentDuel == null && !WAIT_QUEUE.isEmpty()) {
-            UUID firstId = WAIT_QUEUE.poll();
-            ServerPlayer first = sl.getServer().getPlayerList().getPlayer(firstId);
-            if (first != null && first.isAlive()) {
-                startDuelInternal(sl, first, player, isTest);
-            } else {
-                WAIT_QUEUE.add(player.getUUID());
-                soloWaitTicks = SOLO_BOSS_WAIT_TICKS;
-                placeOnBalcony(sl, player);
-            }
+                    "§e[ГУЛАГ] §fВы на балконе ожидания. Ждём врага из другой команды (15с), иначе выйдет §cБосс ГУЛАГа§f!"), false);
         } else {
             WAIT_QUEUE.add(player.getUUID());
             placeOnBalcony(sl, player);
@@ -499,7 +567,7 @@ public class GulagManager {
     }
 
     private static void spawnJailerBoss(ServerLevel sl, ActiveDuel duel, ServerPlayer target) {
-        Vindicator boss = EntityType.VINDICATOR.create(sl);
+        GulagBossEntity boss = ModEntities.GULAG_BOSS.get().create(sl);
         if (boss == null) return;
 
         double bx = arenaCenter.getX() + 0.5;
@@ -510,26 +578,8 @@ public class GulagManager {
         boss.setCustomName(Component.literal("§c§l☠ ОХРАННИК ГУЛАГА"));
         boss.setCustomNameVisible(true);
         boss.setPersistenceRequired();
+        boss.setHealth(boss.getMaxHealth());
 
-        AttributeInstance maxHp = boss.getAttribute(Attributes.MAX_HEALTH);
-        if (maxHp != null) maxHp.setBaseValue(60.0);
-        AttributeInstance spd = boss.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (spd != null) spd.setBaseValue(0.32);
-        AttributeInstance atk = boss.getAttribute(Attributes.ATTACK_DAMAGE);
-        if (atk != null) atk.setBaseValue(7.0);
-        boss.setHealth(60.0F);
-
-        // Экипируем Босса тактической незеритовой бронёй и боевым топором!
-        ItemStack axe = new ItemStack(Items.NETHERITE_AXE);
-        axe.enchant(Enchantments.SHARPNESS, 2);
-        boss.setItemSlot(EquipmentSlot.MAINHAND, axe);
-        boss.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.NETHERITE_HELMET));
-        boss.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
-        boss.setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.NETHERITE_LEGGINGS));
-        boss.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.NETHERITE_BOOTS));
-        for (EquipmentSlot slot : EquipmentSlot.values()) boss.setDropChance(slot, 0.0F);
-
-        boss.addEffect(new MobEffectInstance(MobEffects.GLOWING, 1400, 0, false, false, false));
         boss.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, INTRO_TICKS + COUNTDOWN_TICKS, 6, false, false, false));
         boss.setTarget(target);
         sl.addFreshEntity(boss);
@@ -552,30 +602,26 @@ public class GulagManager {
             }
         }
 
-        // Очередь ожидания, если нет активной дуэли
+        // Очередь ожидания: сводим ТОЛЬКО врагов из разных команд; если врагов нет -> бой с Боссом ГУЛАГа!
         if (currentDuel == null) {
-            if (WAIT_QUEUE.size() >= 2) {
-                ServerPlayer p1 = pollValidPlayer(sl);
-                ServerPlayer p2 = pollValidPlayer(sl);
-                if (p1 != null && p2 != null) {
-                    startDuelInternal(sl, p1, p2, false);
-                } else if (p1 != null) {
-                    WAIT_QUEUE.addFirst(p1.getUUID());
-                }
-            } else if (WAIT_QUEUE.size() == 1) {
-                soloWaitTicks--;
-                ServerPlayer solo = sl.getServer().getPlayerList().getPlayer(WAIT_QUEUE.peek());
-                if (solo == null || !solo.isAlive()) {
-                    WAIT_QUEUE.poll();
+            if (!WAIT_QUEUE.isEmpty()) {
+                ServerPlayer first = pollValidPlayer(sl);
+                if (first == null) return;
+                ServerPlayer enemy = pollOpposingEnemy(sl, first.getUUID());
+                if (enemy != null) {
+                    startDuelInternal(sl, first, enemy, false);
                     return;
                 }
+                // Противника из другой команды нет — возвращаем в начало очереди и тикаем таймер до Босса!
+                WAIT_QUEUE.addFirst(first.getUUID());
+                soloWaitTicks--;
                 if (soloWaitTicks % 20 == 0) {
-                    sendGulagSync(solo, GSTATE_BALCONY_WAIT, Math.max(0, soloWaitTicks), SOLO_BOSS_WAIT_TICKS,
-                            true, false, 0.0F, "Ожидание соперника (Босс через " + Math.max(0, (soloWaitTicks + 19) / 20) + "с)", "");
+                    sendGulagSync(first, GSTATE_BALCONY_WAIT, Math.max(0, soloWaitTicks), SOLO_BOSS_WAIT_TICKS,
+                            true, false, 0.0F, "Ждём врага (Босс через " + Math.max(0, (soloWaitTicks + 19) / 20) + "с)", "");
                 }
                 if (soloWaitTicks <= 0) {
                     WAIT_QUEUE.poll();
-                    startDuelInternal(sl, solo, null, false);
+                    startDuelInternal(sl, first, null, false);
                 }
             }
             return;
@@ -608,10 +654,10 @@ public class GulagManager {
         }
 
         // Обновляем полоску здоровья Босса-Охранника
-        Vindicator boss = null;
+        GulagBossEntity boss = null;
         if (duel.jailerBossUuid != null) {
             Entity be = sl.getEntity(duel.jailerBossUuid);
-            if (be instanceof Vindicator v && v.isAlive()) {
+            if (be instanceof GulagBossEntity v && v.isAlive()) {
                 boss = v;
                 if (duel.bossBar != null) duel.bossBar.setProgress(Mth.clamp(v.getHealth() / v.getMaxHealth(), 0.0F, 1.0F));
                 if (duel.phase >= GSTATE_FIGHT && v.getTarget() == null) v.setTarget(pA);

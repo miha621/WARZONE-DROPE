@@ -1,11 +1,10 @@
 package com.warzone.drop.item;
 
-import com.warzone.drop.data.WarzonePlayerData;
-import com.warzone.drop.sound.ModSounds;
+import com.warzone.drop.client.ClientDropHelper;
+import com.warzone.drop.client.tablet.UavTabletItemRenderer;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.player.Player;
@@ -14,10 +13,20 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.extensions.common.IClientItemExtensions;
+import net.minecraftforge.fml.DistExecutor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.function.Consumer;
 
+/**
+ * 3D Планшет БПЛА-разведчика (Warzone v3.3.0):
+ * - При взятии в руки персонаж левой рукой нажимает на экран и включает радар.
+ * - При нажатии ПКМ персонаж снова нажимает левой рукой на кнопку «СКАН», запускает БПЛА на 25с,
+ *   после чего планшет расходуется и пропадает из инвентаря!
+ */
 public class UavItem extends Item {
     public UavItem() {
         super(new Properties().stacksTo(4).rarity(Rarity.RARE));
@@ -26,14 +35,8 @@ public class UavItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        if (!level.isClientSide && player instanceof ServerPlayer sp) {
-            WarzonePlayerData.activateUav(sp, 500); // 25 секунд радара
-            if (!sp.getAbilities().instabuild) {
-                stack.shrink(1);
-            }
-            level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
-                    ModSounds.UAV_ONLINE.get(), SoundSource.PLAYERS, 1.0F, 1.35F);
-            sp.displayClientMessage(Component.literal("§b[БПЛА В ВОЗДУХЕ] §fСканирование целей на 25 секунд!"), true);
+        if (level.isClientSide) {
+            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientDropHelper.triggerUavScan(hand));
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
     }
@@ -41,7 +44,22 @@ public class UavItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level,
                                 List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.literal("[ПКМ] Запустить БПЛА-разведчик на 25 секунд").withStyle(ChatFormatting.AQUA));
-        tooltip.add(Component.literal("Показывает игроков и врагов на мини-радаре HUD").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.literal("3D Планшет БПЛА-разведчика (Warzone)").withStyle(ChatFormatting.AQUA));
+        tooltip.add(Component.literal("[ПКМ] Нажать «СКАН» — запуск радара на 25с (предмет тратится)").withStyle(ChatFormatting.GRAY));
+    }
+
+    @Override
+    public void initializeClient(Consumer<IClientItemExtensions> consumer) {
+        consumer.accept(new IClientItemExtensions() {
+            private UavTabletItemRenderer renderer;
+
+            @Override
+            public BlockEntityWithoutLevelRenderer getCustomRenderer() {
+                if (this.renderer == null) {
+                    this.renderer = new UavTabletItemRenderer();
+                }
+                return this.renderer;
+            }
+        });
     }
 }

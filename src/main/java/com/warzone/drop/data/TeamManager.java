@@ -346,6 +346,7 @@ public class TeamManager {
         matchActive = false;
         victoryTriggered = false;
         teamRevealActiveTicks = 0;
+        GulagManager.resetForNewMatch();
         MATCH_PARTICIPANTS.clear();
         ELIMINATED_SPECTATORS.clear();
         initialGroupCount = 0;

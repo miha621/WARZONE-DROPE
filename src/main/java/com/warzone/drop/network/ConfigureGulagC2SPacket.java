@@ -11,6 +11,7 @@ public class ConfigureGulagC2SPacket {
     public static final int MODE_SAVE = 0;
     public static final int MODE_BUILD_NOW = 1;
     public static final int MODE_RESET_AUTO = 2;
+    public static final int MODE_DELETE_ARENA = 3;
 
     private final int x, y, z;
     private final boolean enabled;
@@ -51,7 +52,9 @@ public class ConfigureGulagC2SPacket {
     public void handle(Supplier<NetworkEvent.Context> ctx) {
         ServerPlayer sp = ctx.get().getSender();
         if (sp == null) return;
-        if (mode == MODE_RESET_AUTO) {
+        if (mode == MODE_DELETE_ARENA) {
+            GulagManager.deleteGulagArena(sp);
+        } else if (mode == MODE_RESET_AUTO) {
             GulagManager.resetToAutoArena(sp);
         } else if (mode == MODE_BUILD_NOW) {
             GulagManager.configureAndBuildNow(sp, x, y, z, enabled, customBuilding, autoSurfaceY);
