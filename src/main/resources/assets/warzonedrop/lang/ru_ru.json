@@ -45,5 +45,7 @@
   "subtitle.warzonedrop.heli_rotor": "Рёв винтов вертолёта эвакуации",
   "subtitle.warzonedrop.victory_fanfare": "Победа в Королевской Битве!",
   "creativetab.warzonedrop.warzone_tab": "Warzone — Высадка и тактика",
-  "item.warzonedrop.test_tablet": "Тестовый планшет кат-сцен (Warzone)"
+  "item.warzonedrop.test_tablet": "Тестовый планшет кат-сцен (Warzone)",
+  "block.warzonedrop.gulag_console": "Пульт управления ГУЛАГом",
+  "item.warzonedrop.gulag_console": "Пульт управления ГУЛАГом"
 }

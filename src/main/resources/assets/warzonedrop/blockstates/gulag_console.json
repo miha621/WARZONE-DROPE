@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "warzonedrop:block/gulag_console"
+    },
+    "facing=east": {
+      "model": "warzonedrop:block/gulag_console",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "warzonedrop:block/gulag_console",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "warzonedrop:block/gulag_console",
+      "y": 270
+    }
+  }
+}
