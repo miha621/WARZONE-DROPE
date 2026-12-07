@@ -149,34 +149,6 @@ public class CutsceneAndHudHandler {
         }
 
         // 1. Проверяем активный ВЕРТОЛЁТ ПОБЕДЫ (эвакуация победителя/команды!)
-        // 0. КИНЕМАТОГРАФИЧЕСКИЙ HUD КАТ-СЦЕНЫ ПОПАДАНИЯ В ГУЛАГ (плавный fade-in из темноты + заголовок!)
-        if (ClientDropState.gulagState == GulagManager.GSTATE_INTRO) {
-            float prog = Mth.clamp(ClientDropState.gulagIntroElapsed / (float) GulagManager.INTRO_TICKS, 0.0F, 1.0F);
-            // Плавное пробуждение из тьмы (0..28% интро) + атмосферная виньетка
-            if (prog < 0.30F) {
-                int blackA = (int) ((1.0F - prog / 0.30F) * 245.0F);
-                g.fill(0, 0, w, h, (blackA << 24));
-            }
-            int crimsonA = (int) (Mth.sin(prog * (float) Math.PI) * 38.0F);
-            g.fill(0, 0, w, h, (crimsonA << 24) | 0x3A0808);
-
-            int yBase = h - (int) (h * 0.11F) - 42;
-            g.drawCenteredString(mc.font, "§c§l⛓ ДОБРО ПОЖАЛОВАТЬ В ГУЛАГ ⛓", w / 2, yBase, 0xFFFFFF);
-            String sub = ClientDropState.gulagBossMode
-                    ? "§fПобеди §cОХРАННИКА ГУЛАГА§f, чтобы вернуть свой лут и вернуться в бой!"
-                    : "§fПобеди §e" + ClientDropState.gulagOpponentName + "§f, чтобы вернуть свой лут и вернуться в бой!";
-            g.drawCenteredString(mc.font, sub, w / 2, yBase + 13, 0xFFFFFF);
-            if (!ClientDropState.gulagWeaponLabel.isEmpty()) {
-                g.drawCenteredString(mc.font, "§7ВЫДАННОЕ ОРУЖИЕ (TaCZ): §a" + ClientDropState.gulagWeaponLabel, w / 2, yBase + 26, 0xFFFFFF);
-            }
-            return;
-        }
-
-        // Активный боевой HUD внутри ГУЛАГа (Балкон / Отсчёт / Бой / Овертайм с флагом!)
-        if (ClientDropState.gulagState != GulagManager.GSTATE_NONE) {
-            renderActiveGulagHud(mc, g, w, h);
-        }
-
         ExtractionHeliEntity activeHeli = cachedActiveHeli;
         if (activeHeli != null) {
             letterboxTicks = Math.min(12, letterboxTicks + 1);
