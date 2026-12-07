@@ -241,7 +241,7 @@ public class WarzonePlayerData {
         finishRevive(player, false, "Эвакуация");
     }
 
-    private static void clearDowned(ServerPlayer player) {
+    public static void clearDowned(ServerPlayer player) {
         DownedState st = DOWNED_PLAYERS.remove(player.getUUID());
         if (st != null && st.allyReviverId != null) {
             ACTIVE_ALLY_REVIVES.remove(st.allyReviverId);
