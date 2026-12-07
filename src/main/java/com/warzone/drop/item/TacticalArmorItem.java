@@ -21,9 +21,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.function.Consumer;
 
-/**
- * Детализированная объёмная 3D-броня оперативников Warzone («Никто» и «Гоуст»).
- */
 public class TacticalArmorItem extends ArmorItem {
     private final boolean isGhost;
 
@@ -44,11 +41,10 @@ public class TacticalArmorItem extends ArmorItem {
                                 List<Component> tooltip, TooltipFlag flag) {
         if (isGhost) {
             tooltip.add(Component.literal("Комплект оперативника «Гоуст» (Task Force 141)").withStyle(ChatFormatting.AQUA));
-            tooltip.add(Component.literal("Объёмная 3D тактическая экипировка Warzone").withStyle(ChatFormatting.GRAY));
         } else {
             tooltip.add(Component.literal("Комплект оперативника «Никто» (Spetsnaz / MP-0)").withStyle(ChatFormatting.DARK_RED));
-            tooltip.add(Component.literal("Объёмная 3D тяжёлая штурмовая броня Warzone").withStyle(ChatFormatting.GRAY));
         }
+        tooltip.add(Component.literal("Класс защиты: Exo Heavy (24 брони, Твёрдость 14, Стойкость 60%)").withStyle(ChatFormatting.GRAY));
     }
 
     @Override

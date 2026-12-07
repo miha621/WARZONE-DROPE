@@ -10,8 +10,10 @@ import net.minecraft.world.item.crafting.Ingredient;
 
 public enum ModArmorMaterials implements ArmorMaterial {
     GAS_MASK("gas_mask", 30, new int[]{2, 2, 2, 2}, 10, SoundEvents.ARMOR_EQUIP_LEATHER, 0.5F, 0.0F),
-    NIKTO("nikto", 38, new int[]{3, 6, 8, 3}, 14, SoundEvents.ARMOR_EQUIP_NETHERITE, 2.5F, 0.10F),
-    GHOST("ghost", 36, new int[]{3, 6, 8, 3}, 15, SoundEvents.ARMOR_EQUIP_DIAMOND, 2.0F, 0.05F);
+    // Показатели защиты полностью соответствуют тяжёлому костюму Exo Heavy из мода Survival Instinct Armor:
+    // Прочность x43 (473 / 688 / 645 / 559), Защита 4+7+9+4 = 24, Твёрдость 3.5, Сопротивление отбрасыванию 0.15!
+    NIKTO("nikto", 43, new int[]{4, 7, 9, 4}, 15, SoundEvents.ARMOR_EQUIP_NETHERITE, 3.5F, 0.15F),
+    GHOST("ghost", 43, new int[]{4, 7, 9, 4}, 15, SoundEvents.ARMOR_EQUIP_NETHERITE, 3.5F, 0.15F);
 
     private static final int[] BASE_DURABILITY = new int[]{13, 15, 16, 11};
 

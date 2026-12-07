@@ -15,15 +15,15 @@ import java.util.Optional;
 import java.util.Random;
 
 /**
- * Генератор честного случайного оружия по классам для дуэли в ГУЛАГе (Warzone v3.0.0):
- * - Выбирает случайный класс: Пистолеты / ПП (SMG) / Штурмовые (AR) / Дробовики / Снайперские-DMR.
- * - Выдаёт стандартный (стоковый) ствол из TaCZ (tacz:modern_kinetic_gun) БЕЗ единого обвеса,
- *   с заряженным магазином в стволе + 2 или 3 полных запасных магазина патронов (tacz:ammo)!
- * - Через мягкую рефлексию проверяет реально загруженные стандартные стволы в TimelessAPI (TaCZ),
- *   а при отсутствии TaCZ автоматически выдаёт симметричный ванильный боекомплект (арбалет + меч).
+ * Генератор оружия для дуэли в ГУЛАГе (Warzone v3.4.0):
+ * - Случайный класс оружия (Пистолеты / ПП / Штурмовые / Дробовики / Снайперские-DMR),
+ *   стандартный стоковый ствол из TaCZ без обвесов.
+ * - В слоте 0 лежит заряженный ствол; в слоте 1 лежат ВСЕ 3 запасных магазина
+ *   в ОДНОМ слоте (через tacz:ammo_box или единый стак tacz:ammo) — инвентарь не захламляется!
  */
 public class GulagWeaponProvider {
     private static final Random RNG = new Random();
+    public static final int GULAG_SPARE_MAGS = 3;
 
     public record StockGunSpec(String className, String gunId, String displayName, String ammoId, int magSize, String fireMode) {}
 
@@ -33,7 +33,6 @@ public class GulagWeaponProvider {
         }
     }
 
-    // Стандартные стоковые стволы из базового ганпака TaCZ 1.20.1, разбитые по 5 классам
     private static final StockGunSpec[][] STOCK_CLASSES = {
             // Класс 0: ПИСТОЛЕТЫ
             {
@@ -81,17 +80,14 @@ public class GulagWeaponProvider {
     public static RolledLoadout rollRandomClassLoadout() {
         Item gunItem = ForgeRegistries.ITEMS.getValue(new ResourceLocation("tacz", "modern_kinetic_gun"));
         Item ammoItem = ForgeRegistries.ITEMS.getValue(new ResourceLocation("tacz", "ammo"));
-        int spareMags = 2 + RNG.nextInt(2); // 2 или 3 запасных магазина!
 
         if (gunItem == null || gunItem == Items.AIR || ammoItem == null || ammoItem == Items.AIR) {
-            return new RolledLoadout(VANILLA_FALLBACK, spareMags, false);
+            return new RolledLoadout(VANILLA_FALLBACK, GULAG_SPARE_MAGS, false);
         }
 
-        // Выбираем случайный класс оружия (0..4)
         int classIdx = RNG.nextInt(STOCK_CLASSES.length);
         StockGunSpec[] classPool = STOCK_CLASSES[classIdx];
 
-        // Проверяем через TimelessAPI (если доступно), какие стоковые пушки этого класса точно загружены
         List<StockGunSpec> verified = new ArrayList<>();
         for (StockGunSpec candidate : classPool) {
             StockGunSpec resolved = resolveFromTaczApi(candidate);
@@ -100,26 +96,24 @@ public class GulagWeaponProvider {
             }
         }
 
-        StockGunSpec chosen;
-        if (!verified.isEmpty()) {
-            chosen = verified.get(RNG.nextInt(verified.size()));
-        } else {
-            chosen = classPool[RNG.nextInt(classPool.length)];
-        }
-        return new RolledLoadout(chosen, spareMags, true);
+        StockGunSpec chosen = !verified.isEmpty()
+                ? verified.get(RNG.nextInt(verified.size()))
+                : classPool[RNG.nextInt(classPool.length)];
+        return new RolledLoadout(chosen, GULAG_SPARE_MAGS, true);
     }
 
     /**
-     * Выдаёт игроку в ЧИСТЫЙ инвентарь ровно 1 стоковый ствол TaCZ (без обвесов) + 2–3 магазина патронов!
+     * Выдаёт игроку в чистый инвентарь:
+     * - Слот 0: 1 стоковый ствол TaCZ (заряженный, без обвесов)
+     * - Слот 1: ровно 3 полных запасных магазина патронов, сложенных в ОДИН слот!
      */
     public static void equipDuelLoadout(ServerPlayer player, RolledLoadout loadout) {
         player.getInventory().clearContent();
 
         if (!loadout.usingTacz) {
-            ItemStack xbow = new ItemStack(Items.CROSSBOW);
-            player.getInventory().setItem(0, xbow);
-            player.getInventory().setItem(1, new ItemStack(Items.IRON_SWORD));
-            player.getInventory().setItem(2, new ItemStack(Items.ARROW, 12 * loadout.spareMags));
+            player.getInventory().setItem(0, new ItemStack(Items.CROSSBOW));
+            player.getInventory().setItem(1, new ItemStack(Items.ARROW, 36));
+            player.getInventory().setItem(2, new ItemStack(Items.IRON_SWORD));
             player.getInventory().selected = 0;
             player.inventoryMenu.broadcastChanges();
             return;
@@ -127,11 +121,12 @@ public class GulagWeaponProvider {
 
         Item gunItem = ForgeRegistries.ITEMS.getValue(new ResourceLocation("tacz", "modern_kinetic_gun"));
         Item ammoItem = ForgeRegistries.ITEMS.getValue(new ResourceLocation("tacz", "ammo"));
+        Item ammoBoxItem = ForgeRegistries.ITEMS.getValue(new ResourceLocation("tacz", "ammo_box"));
         if (gunItem == null || ammoItem == null) return;
 
         StockGunSpec s = loadout.spec;
 
-        // 1. Стоковый ствол TaCZ: GunId + полный магазин в стволе + патрон в патроннике, НОЛЬ тегов обвесов!
+        // 1. Стоковый ствол TaCZ в слот 0
         ItemStack gunStack = new ItemStack(gunItem, 1);
         CompoundTag gunTag = gunStack.getOrCreateTag();
         gunTag.putString("GunId", s.gunId);
@@ -140,26 +135,26 @@ public class GulagWeaponProvider {
         gunTag.putString("GunFireMode", s.fireMode);
         player.getInventory().setItem(0, gunStack);
 
-        // 2. 2-3 полных запасных магазина патронов (разбиваем по maxStackSize, чтобы ничего не пропало)
-        int totalSpareAmmo = Math.max(4, s.magSize * loadout.spareMags);
-        int maxStack = Math.max(1, ammoItem.getMaxStackSize(new ItemStack(ammoItem)));
-        int slot = 1;
-        while (totalSpareAmmo > 0 && slot < 36) {
-            int give = Math.min(totalSpareAmmo, maxStack);
-            ItemStack ammoStack = new ItemStack(ammoItem, give);
+        // 2. Все 3 запасных магазина складываем строго в ОДИН слот (слот 1)!
+        int totalSpareAmmo = Math.max(6, s.magSize * loadout.spareMags);
+        if (ammoBoxItem != null && ammoBoxItem != Items.AIR) {
+            ItemStack boxStack = new ItemStack(ammoBoxItem, 1);
+            CompoundTag boxTag = boxStack.getOrCreateTag();
+            boxTag.putInt("Level", 0);
+            boxTag.putString("AmmoId", s.ammoId);
+            boxTag.putInt("AmmoCount", totalSpareAmmo);
+            player.getInventory().setItem(1, boxStack);
+        } else {
+            // Запасной вариант — единым стаком патронов в слоте 1 (до 127 шт. без разбивки по слотам)
+            ItemStack ammoStack = new ItemStack(ammoItem, Math.min(127, totalSpareAmmo));
             ammoStack.getOrCreateTag().putString("AmmoId", s.ammoId);
-            player.getInventory().setItem(slot++, ammoStack);
-            totalSpareAmmo -= give;
+            player.getInventory().setItem(1, ammoStack);
         }
 
         player.getInventory().selected = 0;
         player.inventoryMenu.broadcastChanges();
     }
 
-    /**
-     * Мягкая рефлексия в com.tacz.guns.api.TimelessAPI: проверяет наличие стокового GunId
-     * и при возможности читает его точный ammoId и размер магазина из GunData.
-     */
     private static StockGunSpec resolveFromTaczApi(StockGunSpec spec) {
         try {
             Class<?> apiClass = Class.forName("com.tacz.guns.api.TimelessAPI");
@@ -182,7 +177,6 @@ public class GulagWeaponProvider {
                 return new StockGunSpec(spec.className, spec.gunId, spec.displayName, ammoId, magSize, spec.fireMode);
             }
         } catch (Throwable ignored) {
-            // Если версия TaCZ отличается — используем проверенные стандартные параметры spec!
             return spec;
         }
         return spec;
