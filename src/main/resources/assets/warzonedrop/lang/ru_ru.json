@@ -44,5 +44,6 @@
   "key.warzonedrop.revive_ally": "Поднять союзника (удерживать рядом)",
   "subtitle.warzonedrop.heli_rotor": "Рёв винтов вертолёта эвакуации",
   "subtitle.warzonedrop.victory_fanfare": "Победа в Королевской Битве!",
-  "creativetab.warzonedrop.warzone_tab": "Warzone — Высадка и тактика"
+  "creativetab.warzonedrop.warzone_tab": "Warzone — Высадка и тактика",
+  "item.warzonedrop.test_tablet": "Тестовый планшет кат-сцен (Warzone)"
 }

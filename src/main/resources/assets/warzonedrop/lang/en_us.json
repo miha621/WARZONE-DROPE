@@ -44,5 +44,6 @@
   "key.warzonedrop.revive_ally": "Revive Downed Teammate (hold)",
   "subtitle.warzonedrop.heli_rotor": "Extraction Helicopter Rotors",
   "subtitle.warzonedrop.victory_fanfare": "Warzone Victory!",
-  "creativetab.warzonedrop.warzone_tab": "Warzone Drop & Tactics"
+  "creativetab.warzonedrop.warzone_tab": "Warzone Drop & Tactics",
+  "item.warzonedrop.test_tablet": "Warzone Cutscene & Mechanics Test Tablet"
 }
