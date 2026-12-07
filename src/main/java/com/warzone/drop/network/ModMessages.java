@@ -17,7 +17,7 @@ public class ModMessages {
     public static void register() {
         SimpleChannel net = NetworkRegistry.ChannelBuilder
                 .named(new ResourceLocation(WarzoneDropMod.MOD_ID, "messages"))
-                .networkProtocolVersion(() -> "3.0")
+                .networkProtocolVersion(() -> "3.2")
                 .clientAcceptedVersions(s -> true)
                 .serverAcceptedVersions(s -> true)
                 .simpleChannel();
@@ -46,6 +46,8 @@ public class ModMessages {
                 .decoder(TeamActionC2SPacket::new).encoder(TeamActionC2SPacket::toBytes).consumerMainThread(TeamActionC2SPacket::handle).add();
         net.messageBuilder(TestActionC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
                 .decoder(TestActionC2SPacket::new).encoder(TestActionC2SPacket::toBytes).consumerMainThread(TestActionC2SPacket::handle).add();
+        net.messageBuilder(ConfigureGulagC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
+                .decoder(ConfigureGulagC2SPacket::new).encoder(ConfigureGulagC2SPacket::toBytes).consumerMainThread(ConfigureGulagC2SPacket::handle).add();
 
         net.messageBuilder(SyncPlayerDropStateS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
                 .decoder(SyncPlayerDropStateS2CPacket::new).encoder(SyncPlayerDropStateS2CPacket::toBytes).consumerMainThread(SyncPlayerDropStateS2CPacket::handle).add();
@@ -69,6 +71,8 @@ public class ModMessages {
                 .decoder(SyncTeamRevealS2CPacket::new).encoder(SyncTeamRevealS2CPacket::toBytes).consumerMainThread(SyncTeamRevealS2CPacket::handle).add();
         net.messageBuilder(SyncGulagStateS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
                 .decoder(SyncGulagStateS2CPacket::new).encoder(SyncGulagStateS2CPacket::toBytes).consumerMainThread(SyncGulagStateS2CPacket::handle).add();
+        net.messageBuilder(PlayCutsceneSoundS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(PlayCutsceneSoundS2CPacket::new).encoder(PlayCutsceneSoundS2CPacket::toBytes).consumerMainThread(PlayCutsceneSoundS2CPacket::handle).add();
     }
 
     public static <MSG> void sendToServer(MSG msg) { if (INSTANCE != null) INSTANCE.sendToServer(msg); }

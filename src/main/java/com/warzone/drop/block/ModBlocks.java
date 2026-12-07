@@ -20,6 +20,9 @@ public class ModBlocks {
     public static final RegistryObject<Block> BUY_STATION =
             BLOCKS.register("buy_station", BuyStationBlock::new);
 
+    public static final RegistryObject<Block> GULAG_CONSOLE =
+            BLOCKS.register("gulag_console", GulagConsoleBlock::new);
+
     public static void register(IEventBus bus) {
         BLOCKS.register(bus);
     }

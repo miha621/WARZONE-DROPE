@@ -2,6 +2,7 @@ package com.warzone.drop.data;
 
 import com.warzone.drop.WarzoneDropMod;
 import com.warzone.drop.network.ModMessages;
+import com.warzone.drop.network.PlayCutsceneSoundS2CPacket;
 import com.warzone.drop.network.SyncGulagStateS2CPacket;
 import com.warzone.drop.sound.ModSounds;
 import net.minecraft.core.BlockPos;
@@ -68,7 +69,7 @@ public class GulagManager {
     public static final int GSTATE_FIGHT = 4;
     public static final int GSTATE_OVERTIME = 5;
 
-    public static final int INTRO_TICKS = 65;          // 3.25с плавная кинематографическая кат-сцена входа
+    public static final int INTRO_TICKS = 110;         // 5.5с кат-сцена от 1-го лица: бойцы ведут вас по коридору в ГУЛАГ!
     public static final int COUNTDOWN_TICKS = 60;      // 3с отсчёт в стартовых клетках
     public static final int FIGHT_TICKS = 600;         // 30с основной дуэли
     public static final int OVERTIME_TICKS = 300;      // 15с овертайм с флагом в центре
@@ -102,7 +103,9 @@ public class GulagManager {
 
     public static boolean gulagEnabled = true;
     private static boolean gulagClosedForMatch = false;
-    private static boolean hasCustomArena = false;
+    private static boolean hasCustomArena = false;       // Заданы ли свои координаты (X/Y/Z) с компьютера ГУЛАГа
+    private static boolean useCustomBuilding = false;    // true = игрок сам построил арену (не перезаписывать блоками!)
+    private static boolean autoSurfaceY = true;          // true = автоматически ставить на поверхность земли по X/Z
     private static BlockPos arenaCenter = new BlockPos(850, 225, 850);
     private static boolean autoArenaBuilt = false;
     private static ServerLevel activeLevel = null;
@@ -121,6 +124,25 @@ public class GulagManager {
     }
 
     public static boolean isGulagClosed() { return gulagClosedForMatch; }
+    public static boolean isArenaBuiltOnMap() { return autoArenaBuilt; }
+    public static boolean isUsingCustomCoords() { return hasCustomArena; }
+    public static boolean isUsingCustomBuilding() { return useCustomBuilding; }
+    public static boolean isAutoSurfaceY() { return autoSurfaceY; }
+    public static int getArenaMapX() { return arenaCenter.getX(); }
+    public static int getArenaMapY() { return arenaCenter.getY(); }
+    public static int getArenaMapZ() { return arenaCenter.getZ(); }
+
+    /**
+     * Проверяет, находится ли точка (x, y, z) внутри герметичной локации ГУЛАГ
+     * (основная арена + оба коридора конвоя + вышки) — внутри НЕ бывает газа и урона от него!
+     */
+    public static boolean isInsideGulagLocation(double x, double y, double z) {
+        if (!autoArenaBuilt && !hasCustomArena) return false;
+        double dx = Math.abs(x - (arenaCenter.getX() + 0.5));
+        double dz = Math.abs(z - (arenaCenter.getZ() + 0.5));
+        double dy = y - arenaCenter.getY();
+        return dx <= 16.0 && dz <= 32.0 && dy >= -3.0 && dy <= 20.0;
+    }
 
     public static boolean canEnterGulag(ServerPlayer player) {
         if (!gulagEnabled || gulagClosedForMatch) return false;
@@ -131,14 +153,130 @@ public class GulagManager {
     public static void resetForNewMatch() {
         USED_GULAG_THIS_MATCH.clear();
         gulagClosedForMatch = false;
-        autoArenaBuilt = false;
         soloWaitTicks = 0;
+    }
+
+    /**
+     * Сразу при запуске игры строит настоящую локацию-крепость ГУЛАГ прямо на карте (с коридорами конвоя,
+     * башнями охраны и тюремной ареной внутри) и сообщает координаты всем игрокам!
+     */
+    public static void spawnArenaForMatch(ServerLevel sl, double mapCenterX, double mapCenterZ, float zoneRadius) {
+        activeLevel = sl;
+        resetForNewMatch();
+        if (!gulagEnabled) return;
+
+        if (hasCustomArena) {
+            int gx = arenaCenter.getX();
+            int gz = arenaCenter.getZ();
+            int gy = arenaCenter.getY();
+            if (autoSurfaceY && !useCustomBuilding) {
+                sl.getChunk(gx >> 4, gz >> 4);
+                int surfY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gx, gz);
+                gy = Mth.clamp(surfY, sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
+                arenaCenter = new BlockPos(gx, gy, gz);
+            }
+            if (!useCustomBuilding) {
+                buildVerdanskGulagArena(sl, arenaCenter);
+            }
+            autoArenaBuilt = true;
+        } else {
+            int offset = Mth.clamp((int) (zoneRadius * 0.72F), 75, 220);
+            int gx = Mth.floor(mapCenterX) + offset;
+            int gz = Mth.floor(mapCenterZ) + offset;
+            sl.getChunk(gx >> 4, gz >> 4);
+            int surfY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gx, gz);
+            int gy = Mth.clamp(surfY, sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
+            arenaCenter = new BlockPos(gx, gy, gz);
+            buildVerdanskGulagArena(sl, arenaCenter);
+            autoArenaBuilt = true;
+        }
+        for (ServerPlayer sp : sl.players()) {
+            sp.displayClientMessage(Component.literal(
+                    String.format("§7[ГУЛАГ] §fЛокация ГУЛАГ готова на карте (X: %d, Y: %d, Z: %d) — внутри полная защита от газа!",
+                            arenaCenter.getX(), arenaCenter.getY(), arenaCenter.getZ())), false);
+        }
+    }
+
+    public static void configureFromComputer(ServerPlayer sp, int x, int y, int z, boolean enabled,
+                                             boolean customCoords, boolean customBuilding, boolean autoY) {
+        ServerLevel sl = sp.serverLevel();
+        activeLevel = sl;
+        gulagEnabled = enabled;
+        hasCustomArena = customCoords;
+        useCustomBuilding = customBuilding;
+        autoSurfaceY = autoY;
+
+        int finalY = y;
+        if (customCoords && autoY && !customBuilding) {
+            sl.getChunk(x >> 4, z >> 4);
+            finalY = Mth.clamp(sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z),
+                    sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
+        }
+        if (customCoords) {
+            arenaCenter = new BlockPos(x, finalY, z);
+            if (customBuilding) autoArenaBuilt = true;
+        }
+        TeamManager.broadcastTeams(sl);
+        sp.displayClientMessage(Component.literal(
+                customCoords
+                        ? String.format("§a[ПУЛЬТ ГУЛАГа] §fТочка ГУЛАГа сохранена (X: %d, Y: %d, Z: %d | %s).",
+                                x, finalY, z, customBuilding ? "Своя постройка" : "Авто-крепость")
+                        : "§a[ПУЛЬТ ГУЛАГа] §fНастройки сохранены (авто-позиция при старте игры)."), true);
+    }
+
+    public static void configureAndBuildNow(ServerPlayer sp, int x, int y, int z, boolean enabled,
+                                            boolean customBuilding, boolean autoY) {
+        ServerLevel sl = sp.serverLevel();
+        activeLevel = sl;
+        gulagEnabled = enabled;
+        hasCustomArena = true;
+        useCustomBuilding = customBuilding;
+        autoSurfaceY = autoY;
+
+        int finalY = y;
+        if (autoY && !customBuilding) {
+            sl.getChunk(x >> 4, z >> 4);
+            finalY = Mth.clamp(sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z),
+                    sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
+        }
+        arenaCenter = new BlockPos(x, finalY, z);
+        if (!customBuilding) {
+            buildVerdanskGulagArena(sl, arenaCenter);
+        }
+        autoArenaBuilt = true;
+        TeamManager.broadcastTeams(sl);
+        sp.displayClientMessage(Component.literal(
+                customBuilding
+                        ? String.format("§a[ПУЛЬТ ГУЛАГа] §fСвоя арена ГУЛАГа привязана к точке (%d, %d, %d)!", x, finalY, z)
+                        : String.format("§a[ПУЛЬТ ГУЛАГа] §fКрепость ГУЛАГ построена на карте в точке (%d, %d, %d)!", x, finalY, z)), false);
+    }
+
+    public static void buildGulagLocationNearPlayer(ServerPlayer sp) {
+        ServerLevel sl = sp.serverLevel();
+        activeLevel = sl;
+        hasCustomArena = false;
+        useCustomBuilding = false;
+        int gx = sp.blockPosition().getX() + 54;
+        int gz = sp.blockPosition().getZ() + 24;
+        sl.getChunk(gx >> 4, gz >> 4);
+        int surfY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gx, gz);
+        int gy = Mth.clamp(surfY, sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
+        arenaCenter = new BlockPos(gx, gy, gz);
+        buildVerdanskGulagArena(sl, arenaCenter);
+        autoArenaBuilt = true;
+        TeamManager.broadcastTeams(sl);
+        sp.displayClientMessage(Component.literal(
+                String.format("§a[ТЕСТ] §fКрепость ГУЛАГ построена на карте рядом с вами (X: %d, Y: %d, Z: %d)! Отмечена на спутниковой карте.",
+                        gx, gy, gz)), false);
     }
 
     public static void setCustomArenaAtPlayer(ServerPlayer sp) {
         hasCustomArena = true;
+        useCustomBuilding = true;
+        autoSurfaceY = false;
         arenaCenter = sp.blockPosition();
         autoArenaBuilt = true;
+        TeamManager.broadcastTeams(sp.serverLevel());
         sp.displayClientMessage(Component.literal(
                 String.format("§a[ГУЛАГ] §fКастомная арена установлена в точке (%d, %d, %d)!",
                         arenaCenter.getX(), arenaCenter.getY(), arenaCenter.getZ())), false);
@@ -146,7 +284,10 @@ public class GulagManager {
 
     public static void resetToAutoArena(ServerPlayer sp) {
         hasCustomArena = false;
+        useCustomBuilding = false;
+        autoSurfaceY = true;
         autoArenaBuilt = false;
+        TeamManager.broadcastTeams(sp.serverLevel());
         sp.displayClientMessage(Component.literal("§e[ГУЛАГ] §fВключена автоматическая тюремная арена Верданска!"), false);
     }
 
@@ -320,6 +461,7 @@ public class GulagManager {
 
         // Закрываем железные ворота стартовых камер на время интро и отсчёта!
         setCellGates(sl, true);
+        setCorridorDoors(sl, true);
         setOvertimeFlagVisual(sl, false);
 
         // Выдаём обоим бойцам одинаковое случайное стоковое оружие TaCZ + 2-3 магазина
@@ -488,12 +630,27 @@ public class GulagManager {
 
         duel.timerTicks--;
 
-        // Переходы фаз дуэли
+        // Переходы фаз дуэли + реалистичные звуки конвоя (шаги по бетону, открытие и захлопывание железной двери!)
         if (duel.phase == GSTATE_INTRO) {
+            int introAge = INTRO_TICKS - duel.timerTicks;
+            if (introAge >= 10 && introAge <= 76 && introAge % 11 == 0) {
+                playDuelSound(pA, pB, SoundEvents.NETHERITE_BLOCK_STEP, 0.72F, 0.78F + (introAge % 22 == 0 ? 0.12F : 0.0F));
+            }
+            if (introAge == 74) {
+                setCorridorDoors(sl, false); // Открываем железные ворота коридора в камеру!
+                playDuelSound(pA, pB, SoundEvents.IRON_DOOR_OPEN, 1.0F, 0.65F);
+                playDuelSound(pA, pB, ModSounds.RAMP_OPEN.get(), 0.75F, 0.55F);
+            }
+            if (introAge == 94) {
+                setCorridorDoors(sl, true); // Захлопываем железные ворота за спиной пленника!
+                playDuelSound(pA, pB, SoundEvents.IRON_DOOR_CLOSE, 1.15F, 0.60F);
+                playDuelSound(pA, pB, SoundEvents.ANVIL_LAND, 0.45F, 0.55F);
+            }
             if (duel.timerTicks <= 0) {
+                setCorridorDoors(sl, true);
                 duel.phase = GSTATE_COUNTDOWN;
                 duel.timerTicks = COUNTDOWN_TICKS;
-                playDuelSound(pA, pB, ModSounds.RED_BEEP.get(), 0.9F);
+                playDuelSound(pA, pB, ModSounds.RED_BEEP.get(), 0.9F, 0.9F);
                 syncDuelPlayers(duel, pA, pB, COUNTDOWN_TICKS);
             }
             return;
@@ -501,13 +658,13 @@ public class GulagManager {
 
         if (duel.phase == GSTATE_COUNTDOWN) {
             if (duel.timerTicks == 40 || duel.timerTicks == 20) {
-                playDuelSound(pA, pB, ModSounds.RED_BEEP.get(), 1.1F);
+                playDuelSound(pA, pB, ModSounds.RED_BEEP.get(), 0.9F, 1.1F);
             }
             if (duel.timerTicks <= 0) {
                 duel.phase = GSTATE_FIGHT;
                 duel.timerTicks = FIGHT_TICKS;
                 setCellGates(sl, false); // Открываем железные решётки!
-                playDuelSound(pA, pB, ModSounds.GREEN_HORN.get(), 1.05F);
+                playDuelSound(pA, pB, ModSounds.GREEN_HORN.get(), 1.15F, 1.05F);
                 pA.displayClientMessage(Component.literal("§a§l[БОЙ!] §fУбей врага, чтобы вернуть свой лут и выйти из ГУЛАГа!"), true);
                 if (pB != null) pB.displayClientMessage(Component.literal("§a§l[БОЙ!] §fУбей врага, чтобы вернуть свой лут и выйти из ГУЛАГа!"), true);
                 syncDuelPlayers(duel, pA, pB, FIGHT_TICKS);
@@ -521,7 +678,7 @@ public class GulagManager {
                 duel.phase = GSTATE_OVERTIME;
                 duel.timerTicks = OVERTIME_TICKS;
                 setOvertimeFlagVisual(sl, true);
-                playDuelSound(pA, pB, ModSounds.RED_BEEP.get(), 0.85F);
+                playDuelSound(pA, pB, ModSounds.RED_BEEP.get(), 0.95F, 0.85F);
                 pA.displayClientMessage(Component.literal("§e§l[ОВЕРТАЙМ!] §fЗахвати флаг в центре арены (3с) или добей врага!"), true);
                 if (pB != null) pB.displayClientMessage(Component.literal("§e§l[ОВЕРТАЙМ!] §fЗахвати флаг в центре арены (3с) или добей врага!"), true);
                 syncDuelPlayers(duel, pA, pB, OVERTIME_TICKS);
@@ -579,9 +736,10 @@ public class GulagManager {
         }
     }
 
-    private static void playDuelSound(ServerPlayer pA, ServerPlayer pB, net.minecraft.sounds.SoundEvent snd, float pitch) {
-        if (pA != null) pA.playNotifySound(snd, SoundSource.AMBIENT, 1.0F, pitch);
-        if (pB != null) pB.playNotifySound(snd, SoundSource.AMBIENT, 1.0F, pitch);
+    private static void playDuelSound(ServerPlayer pA, ServerPlayer pB, net.minecraft.sounds.SoundEvent snd, float volume, float pitch) {
+        PlayCutsceneSoundS2CPacket pkt = new PlayCutsceneSoundS2CPacket(snd, volume, pitch);
+        if (pA != null) ModMessages.sendToPlayer(pkt, pA);
+        if (pB != null) ModMessages.sendToPlayer(pkt, pB);
     }
 
     private static void syncDuelPlayers(ActiveDuel duel, ServerPlayer pA, ServerPlayer pB, int maxTicks) {
@@ -687,6 +845,7 @@ public class GulagManager {
             if (be != null) be.discard();
         }
         setCellGates(sl, true);
+        setCorridorDoors(sl, true);
         setOvertimeFlagVisual(sl, false);
         if (currentDuel == duel) currentDuel = null;
         soloWaitTicks = SOLO_BOSS_WAIT_TICKS;
@@ -788,14 +947,34 @@ public class GulagManager {
     // АВТОМАТИЧЕСКАЯ ПОСТРОЙКА АРЕНЫ ГУЛАГА В СТИЛЕ ТЮРЕМНЫХ ДУШЕВЫХ ВЕРДАНСКА!
     // =========================================================================
     private static void ensureArenaReady(ServerLevel sl, ServerPlayer refPlayer) {
-        if (hasCustomArena) return;
+        if (useCustomBuilding) { autoArenaBuilt = true; return; }
         if (!autoArenaBuilt) {
+            if (hasCustomArena) {
+                int gx = arenaCenter.getX();
+                int gz = arenaCenter.getZ();
+                int gy = arenaCenter.getY();
+                if (autoSurfaceY) {
+                    sl.getChunk(gx >> 4, gz >> 4);
+                    gy = Mth.clamp(sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gx, gz),
+                            sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
+                    arenaCenter = new BlockPos(gx, gy, gz);
+                }
+                buildVerdanskGulagArena(sl, arenaCenter);
+                autoArenaBuilt = true;
+                TeamManager.broadcastTeams(sl);
+                return;
+            }
             int cx = GasZoneManager.hasCustomCenter ? Mth.floor(GasZoneManager.cfgCenterX) : refPlayer.blockPosition().getX();
             int cz = GasZoneManager.hasCustomCenter ? Mth.floor(GasZoneManager.cfgCenterZ) : refPlayer.blockPosition().getZ();
-            int ay = Math.min(sl.getMaxBuildHeight() - 18, 225);
-            arenaCenter = new BlockPos(cx + 850, ay, cz + 850);
+            int gx = cx + 68;
+            int gz = cz + 68;
+            sl.getChunk(gx >> 4, gz >> 4);
+            int surfY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gx, gz);
+            int ay = Mth.clamp(surfY, sl.getMinBuildHeight() + 8, sl.getMaxBuildHeight() - 24);
+            arenaCenter = new BlockPos(gx, ay, gz);
             buildVerdanskGulagArena(sl, arenaCenter);
             autoArenaBuilt = true;
+            TeamManager.broadcastTeams(sl);
         }
     }
 
@@ -903,10 +1082,96 @@ public class GulagManager {
         }
         // Пьедестал флага захвата в центре арены
         sl.setBlock(c.offset(0, 0, 0), Blocks.GOLD_BLOCK.defaultBlockState(), 2);
+
+        // 6. ВНЕШНИЙ ОБЛИК КРЕПОСТИ ГУЛАГ НА КАРТЕ: 4 угловые сторожевые вышки с красными маячками!
+        BlockState darkConcrete = Blocks.GRAY_CONCRETE.defaultBlockState();
+        BlockState redLamp = Blocks.REDSTONE_BLOCK.defaultBlockState();
+        BlockState fence = Blocks.IRON_BARS.defaultBlockState();
+        for (int tx : new int[]{-halfX, halfX}) {
+            for (int tz : new int[]{-halfZ, halfZ}) {
+                int inX = tx < 0 ? 1 : -1;
+                int inZ = tz < 0 ? 1 : -1;
+                for (int y = height + 1; y <= height + 5; y++) {
+                    sl.setBlock(c.offset(tx, y, tz), darkConcrete, 2);
+                    sl.setBlock(c.offset(tx + inX, y, tz), (y >= height + 3) ? fence : wallA, 2);
+                    sl.setBlock(c.offset(tx, y, tz + inZ), (y >= height + 3) ? fence : wallA, 2);
+                }
+                sl.setBlock(c.offset(tx, height + 6, tz), redLamp, 2);
+            }
+        }
+        // Тюремный парапет по краю крыши крепости
+        for (int x = -halfX; x <= halfX; x++) {
+            sl.setBlock(c.offset(x, height + 1, -halfZ), (x % 2 == 0) ? darkConcrete : fence, 2);
+            sl.setBlock(c.offset(x, height + 1,  halfZ), (x % 2 == 0) ? darkConcrete : fence, 2);
+        }
+        for (int z = -halfZ; z <= halfZ; z++) {
+            sl.setBlock(c.offset(-halfX, height + 1, z), (z % 2 == 0) ? darkConcrete : fence, 2);
+            sl.setBlock(c.offset( halfX, height + 1, z), (z % 2 == 0) ? darkConcrete : fence, 2);
+        }
+
+        // 7. СЕВЕРНЫЙ И ЮЖНЫЙ ТЮРЕМНЫЕ КОРИДОРЫ КОНВОЯ (z = -27..-14 и z = +14..+27) ДЛЯ КАТ-СЦЕНЫ ОТ 1-ГО ЛИЦА!
+        for (int sign : new int[]{-1, 1}) {
+            // Прогружаем чанки коридора
+            sl.getChunk((c.getX()) >> 4, (c.getZ() + sign * 25) >> 4);
+            for (int dist = 15; dist <= 27; dist++) {
+                int z = sign * dist;
+                for (int x = -5; x <= 5; x++) {
+                    for (int y = 0; y <= 5; y++) {
+                        BlockPos p = c.offset(x, y, z);
+                        boolean outerWall = (Math.abs(x) == 5 || dist == 27);
+                        boolean cellDivider = (Math.abs(x) == 3);
+                        if (y == 0) {
+                            sl.setBlock(p, ((x + z) & 1) == 0 ? floorA : floorB, 2);
+                        } else if (y == 5) {
+                            sl.setBlock(p, (Math.abs(x) <= 2 && dist % 3 == 0) ? floorB : shell, 2);
+                        } else if (outerWall) {
+                            sl.setBlock(p, ((x + y + z) % 3 == 0) ? wallB : wallA, 2);
+                        } else if (cellDivider) {
+                            // Боковые тюремные камеры за железными решётками вдоль всего коридора конвоя!
+                            boolean pillar = (dist % 4 == 0);
+                            sl.setBlock(p, (pillar || y == 4) ? wallA : bars, 2);
+                        } else if (Math.abs(x) <= 2) {
+                            // Свободный проход коридора шириной 5 блоков (x = -2..+2) + бетонные арки на потолке!
+                            if (y == 4 && dist % 4 == 0) {
+                                sl.setBlock(p, floorB, 2);
+                            } else {
+                                sl.setBlock(p, air, 2);
+                            }
+                        } else {
+                            // Пустые боковые камеры слева и справа за решётками
+                            sl.setBlock(p, air, 2);
+                        }
+                    }
+                }
+                // Атмосферные тюремные фонари в коридоре каждые 4 блока
+                if (dist % 4 == 2 && dist <= 26) {
+                    sl.setBlock(c.offset(0, 4, z), lantern, 2);
+                }
+            }
+            // Входной портал из коридора в стартовую камеру ГУЛАГа (z = ±14, x = -1..+1, y = 1..3)
+            int doorZ = sign * 14;
+            for (int x = -2; x <= 2; x++) {
+                sl.setBlock(c.offset(x, 4, doorZ), floorB, 2);
+            }
+        }
+        setCorridorDoors(sl, true);
+    }
+
+    private static void setCorridorDoors(ServerLevel sl, boolean closed) {
+        if (useCustomBuilding) return;
+        BlockState st = closed ? Blocks.IRON_BARS.defaultBlockState() : Blocks.AIR.defaultBlockState();
+        for (int sign : new int[]{-1, 1}) {
+            int doorZ = sign * 14;
+            for (int x = -1; x <= 1; x++) {
+                for (int y = 1; y <= 3; y++) {
+                    sl.setBlock(arenaCenter.offset(x, y, doorZ), st, 3);
+                }
+            }
+        }
     }
 
     private static void setCellGates(ServerLevel sl, boolean closed) {
-        if (hasCustomArena) return;
+        if (useCustomBuilding) return;
         BlockState st = closed ? Blocks.IRON_BARS.defaultBlockState() : Blocks.AIR.defaultBlockState();
         for (int sign : new int[]{-1, 1}) {
             int gateZ = sign * 9;
@@ -919,7 +1184,7 @@ public class GulagManager {
     }
 
     private static void setOvertimeFlagVisual(ServerLevel sl, boolean active) {
-        if (hasCustomArena) return;
+        if (useCustomBuilding) return;
         sl.setBlock(arenaCenter.offset(0, 1, 0), active ? Blocks.GOLD_BLOCK.defaultBlockState() : Blocks.AIR.defaultBlockState(), 3);
         sl.setBlock(arenaCenter.offset(0, 2, 0), active ? Blocks.REDSTONE_TORCH.defaultBlockState() : Blocks.AIR.defaultBlockState(), 3);
     }

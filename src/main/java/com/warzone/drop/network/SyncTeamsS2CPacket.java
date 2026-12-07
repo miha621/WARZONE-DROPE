@@ -19,6 +19,9 @@ public class SyncTeamsS2CPacket {
     private final boolean matchActive;
     private final boolean teamRevealEnabled;
     private final int teamRevealIntervalSec;
+    private final boolean gulagMapBuilt;
+    private final int gulagMapX, gulagMapY, gulagMapZ;
+    private final boolean gulagEnabled, gulagCustomCoords, gulagCustomBuilding, gulagAutoSurfaceY;
     private final Map<UUID, Integer> teams;
     private final Map<UUID, String> names;
     private final Map<UUID, Integer> lives;
@@ -27,6 +30,8 @@ public class SyncTeamsS2CPacket {
 
     public SyncTeamsS2CPacket(int maxTeamSize, int maxLivesPerPlayer, boolean matchActive,
                               boolean teamRevealEnabled, int teamRevealIntervalSec,
+                              boolean gulagMapBuilt, int gulagMapX, int gulagMapY, int gulagMapZ,
+                              boolean gulagEnabled, boolean gulagCustomCoords, boolean gulagCustomBuilding, boolean gulagAutoSurfaceY,
                               Map<UUID, Integer> teams, Map<UUID, String> names,
                               Map<UUID, Integer> lives, Map<UUID, Integer> kills, Set<UUID> spectators) {
         this.maxTeamSize = maxTeamSize;
@@ -34,6 +39,14 @@ public class SyncTeamsS2CPacket {
         this.matchActive = matchActive;
         this.teamRevealEnabled = teamRevealEnabled;
         this.teamRevealIntervalSec = teamRevealIntervalSec;
+        this.gulagMapBuilt = gulagMapBuilt;
+        this.gulagMapX = gulagMapX;
+        this.gulagMapY = gulagMapY;
+        this.gulagMapZ = gulagMapZ;
+        this.gulagEnabled = gulagEnabled;
+        this.gulagCustomCoords = gulagCustomCoords;
+        this.gulagCustomBuilding = gulagCustomBuilding;
+        this.gulagAutoSurfaceY = gulagAutoSurfaceY;
         this.teams = new HashMap<>(teams);
         this.names = new HashMap<>(names);
         this.lives = new HashMap<>(lives);
@@ -47,6 +60,14 @@ public class SyncTeamsS2CPacket {
         this.matchActive = buf.readBoolean();
         this.teamRevealEnabled = buf.readBoolean();
         this.teamRevealIntervalSec = buf.readInt();
+        this.gulagMapBuilt = buf.readBoolean();
+        this.gulagMapX = buf.readInt();
+        this.gulagMapY = buf.readInt();
+        this.gulagMapZ = buf.readInt();
+        this.gulagEnabled = buf.readBoolean();
+        this.gulagCustomCoords = buf.readBoolean();
+        this.gulagCustomBuilding = buf.readBoolean();
+        this.gulagAutoSurfaceY = buf.readBoolean();
 
         int nTeams = buf.readInt();
         this.teams = new HashMap<>(nTeams);
@@ -75,6 +96,14 @@ public class SyncTeamsS2CPacket {
         buf.writeBoolean(matchActive);
         buf.writeBoolean(teamRevealEnabled);
         buf.writeInt(teamRevealIntervalSec);
+        buf.writeBoolean(gulagMapBuilt);
+        buf.writeInt(gulagMapX);
+        buf.writeInt(gulagMapY);
+        buf.writeInt(gulagMapZ);
+        buf.writeBoolean(gulagEnabled);
+        buf.writeBoolean(gulagCustomCoords);
+        buf.writeBoolean(gulagCustomBuilding);
+        buf.writeBoolean(gulagAutoSurfaceY);
 
         buf.writeInt(teams.size());
         for (Map.Entry<UUID, Integer> e : teams.entrySet()) { buf.writeUUID(e.getKey()); buf.writeInt(e.getValue()); }
@@ -95,6 +124,9 @@ public class SyncTeamsS2CPacket {
     public void handle(Supplier<NetworkEvent.Context> ctx) {
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
                 ClientDropState.updateTeams(maxTeamSize, maxLivesPerPlayer, matchActive,
-                        teamRevealEnabled, teamRevealIntervalSec, teams, names, lives, kills, spectators));
+                        teamRevealEnabled, teamRevealIntervalSec,
+                        gulagMapBuilt, gulagMapX, gulagMapY, gulagMapZ,
+                        gulagEnabled, gulagCustomCoords, gulagCustomBuilding, gulagAutoSurfaceY,
+                        teams, names, lives, kills, spectators));
     }
 }

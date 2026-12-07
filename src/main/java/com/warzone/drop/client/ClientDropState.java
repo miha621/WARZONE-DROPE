@@ -53,6 +53,34 @@ public class ClientDropState {
     public static boolean teamRevealEnabled = true;
     public static int teamRevealIntervalSec = 300;
     public static int teamRevealTicksLeft = 0;
+    public static boolean gulagMapBuilt = false;
+    public static int gulagMapX = 0;
+    public static int gulagMapY = 70;
+    public static int gulagMapZ = 0;
+    public static boolean gulagEnabled = true;
+    public static boolean gulagCustomCoords = false;
+    public static boolean gulagCustomBuilding = false;
+    public static boolean gulagAutoSurfaceY = true;
+
+    public static boolean isPointInsideGulag(double x, double y, double z) {
+        if (gulagState != GulagManager.GSTATE_NONE) {
+            double dx = Math.abs(x - gulagArenaX);
+            double dz = Math.abs(z - gulagArenaZ);
+            double dy = y - (gulagArenaY - 1.0);
+            if (dx <= 16.0 && dz <= 32.0 && dy >= -3.0 && dy <= 20.0) return true;
+        }
+        if (!gulagMapBuilt && !gulagCustomCoords) return false;
+        double dx = Math.abs(x - (gulagMapX + 0.5));
+        double dz = Math.abs(z - (gulagMapZ + 0.5));
+        double dy = y - gulagMapY;
+        return dx <= 16.0 && dz <= 32.0 && dy >= -3.0 && dy <= 20.0;
+    }
+
+    public static boolean isLocalPlayerInGulagSafeZone(Player p) {
+        if (p == null) return false;
+        if (gulagState != GulagManager.GSTATE_NONE) return true;
+        return isPointInsideGulag(p.getX(), p.getY(), p.getZ());
+    }
     public static final List<TeamRevealMarker> TEAM_REVEAL_MARKERS = new ArrayList<>();
 
     public static final Map<UUID, Integer> PLAYER_TEAMS = new HashMap<>();
@@ -116,6 +144,7 @@ public class ClientDropState {
                                         String oppName, String weaponLabel) {
         if (state == GulagManager.GSTATE_INTRO && gulagState != GulagManager.GSTATE_INTRO) {
             gulagIntroElapsed = 0.0F;
+        gulagMapBuilt = false;
         }
         gulagState = state;
         gulagTimerTicks = timerTicks;
@@ -142,6 +171,8 @@ public class ClientDropState {
 
     public static void updateTeams(int maxSize, int maxLives, boolean active,
                                    boolean revealEnabled, int revealIntervalSec,
+                                   boolean gBuilt, int gX, int gY, int gZ,
+                                   boolean gEnabled, boolean gCustomCoords, boolean gCustomBuild, boolean gAutoY,
                                    Map<UUID, Integer> teams, Map<UUID, String> names,
                                    Map<UUID, Integer> lives, Map<UUID, Integer> kills, Set<UUID> spectators) {
         maxTeamSize = maxSize;
@@ -149,6 +180,14 @@ public class ClientDropState {
         matchActive = active;
         teamRevealEnabled = revealEnabled;
         teamRevealIntervalSec = Math.max(10, revealIntervalSec);
+        gulagMapBuilt = gBuilt;
+        gulagMapX = gX;
+        gulagMapY = gY;
+        gulagMapZ = gZ;
+        gulagEnabled = gEnabled;
+        gulagCustomCoords = gCustomCoords;
+        gulagCustomBuilding = gCustomBuild;
+        gulagAutoSurfaceY = gAutoY;
         PLAYER_TEAMS.clear(); PLAYER_TEAMS.putAll(teams);
         PLAYER_NAMES.clear(); PLAYER_NAMES.putAll(names);
         PLAYER_LIVES.clear(); PLAYER_LIVES.putAll(lives);
@@ -350,5 +389,6 @@ public class ClientDropState {
         gulagState = GulagManager.GSTATE_NONE;
         gulagTimerTicks = 0;
         gulagIntroElapsed = 0.0F;
+        gulagMapBuilt = false;
     }
 }

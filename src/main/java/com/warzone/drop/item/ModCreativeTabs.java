@@ -25,6 +25,7 @@ public class ModCreativeTabs {
                         // Блоки управления матчем, зоной и магазином
                         output.accept(ModItems.DROP_CONSOLE_ITEM.get());
                         output.accept(ModItems.ZONE_GENERATOR_ITEM.get());
+                        output.accept(ModItems.GULAG_CONSOLE_ITEM.get());
                         output.accept(ModItems.BUY_STATION_ITEM.get());
 
                         // Тактический планшет и снаряжение

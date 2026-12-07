@@ -213,6 +213,23 @@ public class TacticalMapRenderer {
         g.drawCenteredString(font, "§aN", mapX + mapSize / 2, mapY + 2, 0xFFFFFF);
         g.drawCenteredString(font, "§7S", mapX + mapSize / 2, mapY + mapSize - 9, 0xFFFFFF);
 
+        // Маркер локации ГУЛАГ на спутниковой карте (появляется сразу после старта игры / постройки!)
+        if (ClientDropState.gulagMapBuilt) {
+            int gx = worldToPx(ClientDropState.gulagMapX, viewCenterX, viewRadius, mapX, mapSize);
+            int gy = worldToPx(ClientDropState.gulagMapZ, viewCenterZ, viewRadius, mapY, mapSize);
+            if (isInside(gx, gy, mapX, mapY, mapSize)) {
+                g.fill(gx - 4, gy - 4, gx + 5, gy + 5, 0xCC7C1414);
+                g.renderOutline(gx - 4, gy - 4, 9, 9, 0xFFFF5848);
+                g.fill(gx - 1, gy - 1, gx + 2, gy + 2, 0xFFF5D038);
+                String gLbl = "§cГУЛАГ";
+                int lw = font.width(gLbl);
+                int lx = Mth.clamp(gx - lw / 2, mapX + 2, mapX + mapSize - lw - 2);
+                int ly = (gy > mapY + 14) ? (gy - 13) : (gy + 6);
+                g.fill(lx - 1, ly - 1, lx + lw + 1, ly + 8, 0xBB0A0808);
+                g.drawString(font, gLbl, lx, ly, 0xFFFFFF, false);
+            }
+        }
+
         // Активные тактические метки Ping (Z)
         for (ClientDropState.TacticalPing ping : ClientDropState.ACTIVE_PINGS) {
             int px = worldToPx(ping.x, viewCenterX, viewRadius, mapX, mapSize);

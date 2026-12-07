@@ -100,6 +100,7 @@ public class ModCommands {
     private static void giveAllKit(ServerPlayer player) {
         give(player, new ItemStack(ModItems.DROP_CONSOLE_ITEM.get()));
         give(player, new ItemStack(ModItems.ZONE_GENERATOR_ITEM.get()));
+        give(player, new ItemStack(ModItems.GULAG_CONSOLE_ITEM.get()));
         give(player, new ItemStack(ModItems.BUY_STATION_ITEM.get()));
         give(player, new ItemStack(ModItems.DROP_TABLET.get()));
         give(player, new ItemStack(ModItems.TEST_TABLET.get()));

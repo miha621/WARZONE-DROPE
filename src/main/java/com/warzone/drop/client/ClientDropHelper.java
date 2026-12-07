@@ -23,4 +23,8 @@ public class ClientDropHelper {
     public static void openTestScreen() {
         Minecraft.getInstance().setScreen(new CutsceneTestScreen());
     }
+
+    public static void openGulagScreen(BlockPos origin) {
+        Minecraft.getInstance().setScreen(new GulagControlScreen(origin));
+    }
 }

@@ -35,6 +35,7 @@ public class TestActionC2SPacket {
     public static final int TEST_SET_CUSTOM_GULAG = 10;
     public static final int TEST_RESET_AUTO_GULAG = 11;
     public static final int TEST_STOP_ALL = 12;
+    public static final int TEST_BUILD_GULAG_LOCATION = 13;
 
     private final int action;
 
@@ -74,7 +75,7 @@ public class TestActionC2SPacket {
                 int iy = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) ix, (int) iz);
                 GasMissileEntity missile = ModEntities.GAS_MISSILE.get().create(sl);
                 if (missile != null) {
-                    missile.configure(new Vec3(lx, ly, lz), new Vec3(ix, iy, iz), false);
+                    missile.configure(new Vec3(lx, ly, lz), new Vec3(ix, iy, iz), false, true);
                     sl.addFreshEntity(missile);
                 }
                 sp.displayClientMessage(Component.literal("§c[ТЕСТ] §fЗапуск 3D баллистической газовой ракеты из бункера!"), true);
@@ -111,6 +112,7 @@ public class TestActionC2SPacket {
             }
             case TEST_SET_CUSTOM_GULAG -> GulagManager.setCustomArenaAtPlayer(sp);
             case TEST_RESET_AUTO_GULAG -> GulagManager.resetToAutoArena(sp);
+            case TEST_BUILD_GULAG_LOCATION -> GulagManager.buildGulagLocationNearPlayer(sp);
             case TEST_STOP_ALL -> {
                 GulagManager.forceStopAll(sl);
                 DropManager.stopActiveDrop(sl);

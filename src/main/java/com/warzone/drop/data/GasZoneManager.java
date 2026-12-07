@@ -343,7 +343,9 @@ public class GasZoneManager {
         }
 
         for (ServerPlayer sp : activeLevel.players()) {
-            if (sp.isSpectator() || sp.getVehicle() instanceof DropPlaneEntity || GulagManager.isInGulag(sp.getUUID())) {
+            boolean inGulagSafe = GulagManager.isInGulag(sp.getUUID())
+                    || GulagManager.isInsideGulagLocation(sp.getX(), sp.getY(), sp.getZ());
+            if (sp.isSpectator() || sp.getVehicle() instanceof DropPlaneEntity || inGulagSafe) {
                 tryAutoUnequipGasMask(sp, true);
                 continue;
             }
@@ -432,7 +434,7 @@ public class GasZoneManager {
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (!active || activeLevel == null) return;
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
-        if (TeamManager.isEliminatedSpectator(sp.getUUID()) || GulagManager.isInGulag(sp.getUUID())) return;
+        if (TeamManager.isEliminatedSpectator(sp.getUUID()) || GulagManager.isInGulag(sp.getUUID()) || GulagManager.isInsideGulagLocation(sp.getX(), sp.getY(), sp.getZ())) return;
 
         // Сразу синхронизируем состояние зоны новому клиенту после респавна
         ModMessages.sendToPlayer(new SyncGasZoneS2CPacket(

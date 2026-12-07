@@ -59,6 +59,8 @@ public class GasZoneAndPingRenderer {
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || mc.player.tickCount % 2 != 0) return;
+        // В локации ГУЛАГ вообще нет никаких частиц газа!
+        if (ClientDropState.isLocalPlayerInGulagSafeZone(mc.player)) return;
 
         float r = ClientDropState.zoneCurrentRadius;
         if (r < 1.0F) return;
@@ -76,6 +78,7 @@ public class GasZoneAndPingRenderer {
                 double px = ClientDropState.zoneCenterX + Math.cos(a) * (r + radialJitter);
                 double pz = ClientDropState.zoneCenterZ + Math.sin(a) * (r + radialJitter);
                 double py = mc.player.getY() - 2.0 + mc.level.random.nextDouble() * 14.0;
+                if (ClientDropState.isPointInsideGulag(px, py, pz)) continue;
                 mc.level.addParticle((i == 0) ? GasMissileEntity.TOXIC_YELLOW : GasMissileEntity.TOXIC_GREEN,
                         px, py, pz, 0.0, 0.035, 0.0);
             }
@@ -95,6 +98,11 @@ public class GasZoneAndPingRenderer {
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
+        // Когда игрок находится внутри локации ГУЛАГ, стена газа не рендерится и не мешает бою!
+        if (ClientDropState.isLocalPlayerInGulagSafeZone(mc.player)) {
+            hasZone = false;
+            if (!hasPings && !hasTeamReveal && !hasGulagFlag && explodingMissile == null) return;
+        }
 
         Vec3 camPos = event.getCamera().getPosition();
         PoseStack poseStack = event.getPoseStack();

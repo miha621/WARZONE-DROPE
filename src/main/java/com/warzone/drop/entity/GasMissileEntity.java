@@ -1,6 +1,8 @@
 package com.warzone.drop.entity;
 
 import com.warzone.drop.data.GasZoneManager;
+import com.warzone.drop.network.ModMessages;
+import com.warzone.drop.network.PlayCutsceneSoundS2CPacket;
 import com.warzone.drop.sound.ModSounds;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
@@ -12,7 +14,8 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -22,17 +25,17 @@ import net.minecraftforge.network.NetworkHooks;
 import org.joml.Vector3f;
 
 /**
- * Оптимизированная 3D баллистическая газовая ракета (v2.6.0):
- * - Никакого спама тысячами сетевых пакетов частиц!
- * - Все шлейфы огня, пара в шахте и клубы газа спавнятся локально и экономно на клиенте,
- *   а сам взрыв рисуется быстрой 3D ударной волной на GPU (стабильно высокий FPS!).
+ * 3D Баллистическая газовая ракета (Warzone v3.1.0):
+ * - ИСПРАВЛЕН ЗВУК: открытие створок бункера, тревожные гудки, мощный рёв взлёта ракеты
+ *   и оглушительный взрыв боеголовки передаются через PlayCutsceneSoundS2CPacket (Attenuation.NONE, SoundSource.MASTER),
+ *   поэтому звуки 100% громко и чётко слышны в кат-сцене перед вылетом C-130 на любом расстоянии!
+ * - Поддерживает режим самостоятельной кинематографической камеры (cinematicCam) для теста с Тестового планшета!
  */
 public class GasMissileEntity extends Entity {
     public static final int SILO_OPEN_TICKS = 36;
     public static final int IMPACT_TICK = 130;
     public static final int TOTAL_TICKS = 175;
 
-    // Уменьшенный оптимальный размер частиц пыли для быстрого GPU fill-rate
     public static final DustParticleOptions TOXIC_GREEN =
             new DustParticleOptions(new Vector3f(0.18F, 0.94F, 0.28F), 2.1F);
     public static final DustParticleOptions TOXIC_YELLOW =
@@ -46,6 +49,7 @@ public class GasMissileEntity extends Entity {
     private static final EntityDataAccessor<Float> IMPACT_Z = SynchedEntityData.defineId(GasMissileEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> AGE_TICKS = SynchedEntityData.defineId(GasMissileEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> EXPLODED = SynchedEntityData.defineId(GasMissileEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> STANDALONE_CAM = SynchedEntityData.defineId(GasMissileEntity.class, EntityDataSerializers.BOOLEAN);
 
     private boolean triggerZoneOnImpact = true;
     public float clientAgeSmooth = 0.0F;
@@ -58,6 +62,10 @@ public class GasMissileEntity extends Entity {
     }
 
     public void configure(Vec3 launchPos, Vec3 impactPos, boolean triggerZone) {
+        configure(launchPos, impactPos, triggerZone, false);
+    }
+
+    public void configure(Vec3 launchPos, Vec3 impactPos, boolean triggerZone, boolean standaloneCinematicCam) {
         this.entityData.set(LAUNCH_X, (float) launchPos.x);
         this.entityData.set(LAUNCH_Y, (float) launchPos.y);
         this.entityData.set(LAUNCH_Z, (float) launchPos.z);
@@ -66,6 +74,7 @@ public class GasMissileEntity extends Entity {
         this.entityData.set(IMPACT_Z, (float) impactPos.z);
         this.entityData.set(AGE_TICKS, 0);
         this.entityData.set(EXPLODED, false);
+        this.entityData.set(STANDALONE_CAM, standaloneCinematicCam);
         this.triggerZoneOnImpact = triggerZone;
 
         this.setPos(launchPos.x, launchPos.y, launchPos.z);
@@ -84,12 +93,14 @@ public class GasMissileEntity extends Entity {
         this.entityData.define(IMPACT_Z, 0.0F);
         this.entityData.define(AGE_TICKS, 0);
         this.entityData.define(EXPLODED, false);
+        this.entityData.define(STANDALONE_CAM, false);
     }
 
     public Vec3 getLaunchPos() { return new Vec3(entityData.get(LAUNCH_X), entityData.get(LAUNCH_Y), entityData.get(LAUNCH_Z)); }
     public Vec3 getImpactPos() { return new Vec3(entityData.get(IMPACT_X), entityData.get(IMPACT_Y), entityData.get(IMPACT_Z)); }
     public int getAgeTicks() { return entityData.get(AGE_TICKS); }
     public boolean isExploded() { return entityData.get(EXPLODED); }
+    public boolean isStandaloneCinematicCam() { return entityData.get(STANDALONE_CAM); }
 
     public float getDoorOpenProgress(float smoothAge) {
         float u = Mth.clamp((smoothAge - 2.0F) / 26.0F, 0.0F, 1.0F);
@@ -141,6 +152,13 @@ public class GasMissileEntity extends Entity {
     public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps, boolean teleport) {
     }
 
+    private static void broadcastCutsceneSound(ServerLevel sl, SoundEvent sound, float volume, float pitch) {
+        PlayCutsceneSoundS2CPacket pkt = new PlayCutsceneSoundS2CPacket(sound, volume, pitch);
+        for (ServerPlayer sp : sl.players()) {
+            ModMessages.sendToPlayer(pkt, sp);
+        }
+    }
+
     @Override
     public void tick() {
         super.tick();
@@ -155,34 +173,30 @@ public class GasMissileEntity extends Entity {
             return;
         }
 
-        // Серверный тик: только логика, звуки и запуск зоны — НОЛЬ спама частиц по сети!
         int age = getAgeTicks() + 1;
         this.entityData.set(AGE_TICKS, age);
         ServerLevel sl = (ServerLevel) this.level();
-        Vec3 launch = getLaunchPos();
 
+        // 1. Открытие массивных створок подземной шахты (Attenuation.NONE — слышно везде!)
         if (age == 3) {
-            sl.playSound(null, launch.x, launch.y, launch.z,
-                    ModSounds.RAMP_OPEN.get(), SoundSource.AMBIENT, 3.0F, 0.45F);
-            for (ServerPlayer sp : sl.players()) {
-                sp.playNotifySound(ModSounds.RAMP_OPEN.get(), SoundSource.AMBIENT, 0.95F, 0.45F);
-            }
+            broadcastCutsceneSound(sl, ModSounds.RAMP_OPEN.get(), 0.95F, 0.45F);
+            broadcastCutsceneSound(sl, SoundEvents.IRON_DOOR_OPEN, 0.65F, 0.50F);
         }
-        if (age == 8 || age == 20 || age == 32) {
-            for (ServerPlayer sp : sl.players()) {
-                sp.playNotifySound(ModSounds.RED_BEEP.get(), SoundSource.AMBIENT, 0.75F, 0.68F);
-            }
+        // 2. Тревожные гудки пуска бункера
+        if (age == 8 || age == 19 || age == 30) {
+            broadcastCutsceneSound(sl, ModSounds.RED_BEEP.get(), 0.78F, 0.68F);
         }
 
         if (age <= SILO_OPEN_TICKS) {
             Vec3 pos = samplePosition(age);
             this.setPos(pos.x, pos.y, pos.z);
-            if (age == SILO_OPEN_TICKS) {
-                sl.playSound(null, launch.x, launch.y, launch.z,
-                        ModSounds.MISSILE_LAUNCH.get(), SoundSource.AMBIENT, 4.0F, 0.95F);
-                for (ServerPlayer sp : sl.players()) {
-                    sp.playNotifySound(ModSounds.MISSILE_LAUNCH.get(), SoundSource.AMBIENT, 1.15F, 0.96F);
-                }
+            // 3. ЗАЖИГАНИЕ И МОЩНЫЙ РЁВ ВЗЛЁТА РАКЕТЫ (синхронизировано с выходом пламени и взлётом!)
+            if (age == 24) {
+                broadcastCutsceneSound(sl, SoundEvents.BLAZE_SHOOT, 0.80F, 0.48F);
+            }
+            if (age == SILO_OPEN_TICKS - 4) {
+                broadcastCutsceneSound(sl, ModSounds.MISSILE_LAUNCH.get(), 1.35F, 0.96F);
+                broadcastCutsceneSound(sl, SoundEvents.FIREWORK_ROCKET_LAUNCH, 0.95F, 0.52F);
             }
         } else if (age <= IMPACT_TICK) {
             Vec3 pos = samplePosition(age);
@@ -191,16 +205,21 @@ public class GasMissileEntity extends Entity {
             double horiz = Math.hypot(vel.x, vel.z);
             this.setYRot((float) Math.toDegrees(Math.atan2(-vel.x, vel.z)));
             this.setXRot((float) -Math.toDegrees(Math.atan2(vel.y, Math.max(0.001, horiz))));
+
+            // Повторный гул полёта ракеты на пике дуги
+            if (age == 74) {
+                broadcastCutsceneSound(sl, ModSounds.MISSILE_LAUNCH.get(), 0.85F, 0.78F);
+            }
         } else if (!isExploded()) {
             this.entityData.set(EXPLODED, true);
             Vec3 imp = getImpactPos();
             this.setPos(imp.x, imp.y, imp.z);
 
-            sl.playSound(null, imp.x, imp.y, imp.z,
-                    ModSounds.MISSILE_EXPLODE.get(), SoundSource.AMBIENT, 6.0F, 1.0F);
-            for (ServerPlayer sp : sl.players()) {
-                sp.playNotifySound(ModSounds.MISSILE_EXPLODE.get(), SoundSource.AMBIENT, 1.45F, 1.0F);
-            }
+            // 4. МОЩНЫЙ ВЗРЫВ ГАЗОВОЙ БОЕГОЛОВКИ + УДАРНАЯ ВОЛНА ГРОМА (Attenuation.NONE — 100% слышно!)
+            broadcastCutsceneSound(sl, ModSounds.MISSILE_EXPLODE.get(), 1.50F, 1.00F);
+            broadcastCutsceneSound(sl, SoundEvents.GENERIC_EXPLODE, 1.15F, 0.52F);
+            broadcastCutsceneSound(sl, SoundEvents.LIGHTNING_BOLT_THUNDER, 0.88F, 0.68F);
+
             if (triggerZoneOnImpact) {
                 GasZoneManager.startConfiguredZone(sl, imp.x, imp.z);
             }
@@ -211,9 +230,6 @@ public class GasMissileEntity extends Entity {
         }
     }
 
-    /**
-     * Лёгкие, короткоживущие локальные клиентские частицы (без тяжёлого кострового дыма и лагов!).
-     */
     private void tickClient() {
         int syncedAge = getAgeTicks();
         if (Math.abs(clientAgeSmooth - syncedAge) > 4.0F) {
@@ -249,7 +265,6 @@ public class GasMissileEntity extends Entity {
                     }
                 }
             } else {
-                // Компактный чёткий шлейф ракеты: 2 огня + 1 облачко каждые 2 тика
                 lvl.addParticle(ParticleTypes.FLAME,
                         pos.x + (random.nextDouble() - 0.5) * 0.4,
                         pos.y + (random.nextDouble() - 0.5) * 0.4,

@@ -21,6 +21,7 @@ import com.warzone.drop.network.ReviveAllyC2SPacket;
 import com.warzone.drop.network.SelfReviveC2SPacket;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
@@ -79,6 +80,15 @@ public class CutsceneAndHudHandler {
     // Кэшированные ссылки (обновляются 1 раз за тик — НОЛЬ переборов сущностей и инвентаря при рендере кадра!)
     private static ExtractionHeliEntity cachedActiveHeli = null;
     private static GasMissileEntity cachedExplodingMissile = null;
+    private static GasMissileEntity cachedStandaloneMissile = null;
+
+    public static boolean isGulagFirstPersonLocked() {
+        int gs = ClientDropState.gulagState;
+        return gs == GulagManager.GSTATE_INTRO
+                || gs == GulagManager.GSTATE_COUNTDOWN
+                || gs == GulagManager.GSTATE_FIGHT
+                || gs == GulagManager.GSTATE_OVERTIME;
+    }
     private static boolean cachedCutsceneRunning = false;
     private static ItemStack cachedLocalMask = ItemStack.EMPTY;
     private static Player cachedNearestDownedAlly = null;
@@ -102,6 +112,11 @@ public class CutsceneAndHudHandler {
         if (missileFlashTicks > 0) missileFlashTicks--;
 
         scanEntitiesAndCacheTick(mc, player);
+
+        // Жёсткая блокировка камеры на 1-м лице во время конвоя в ГУЛАГ и всего сражения в ГУЛАГе (F5 заблокирован!)
+        if (isGulagFirstPersonLocked() && mc.options.getCameraType() != CameraType.FIRST_PERSON) {
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+        }
 
         // Тактическая метка (Ping на Z)
         while (ModKeyBindings.PING_KEY.consumeClick()) {
@@ -149,11 +164,35 @@ public class CutsceneAndHudHandler {
         }
 
         // 1. Проверяем активный ВЕРТОЛЁТ ПОБЕДЫ (эвакуация победителя/команды!)
+        if (cachedStandaloneMissile != null && !(player.getVehicle() instanceof DropPlaneEntity)) {
+            int yBase = h - (int) (h * 0.11F) - 38;
+            float mAge = cachedStandaloneMissile.clientAgeSmooth;
+            if (mAge < GasMissileEntity.SILO_OPEN_TICKS + 18) {
+                g.drawString(mc.font, "§c⚠ ШАХТА БУНКЕРА ОТКРЫТА: §fПУСК БАЛЛИСТИЧЕСКОЙ РАКЕТЫ!", 18, yBase, 0xFFFFFF);
+            } else if (!cachedStandaloneMissile.isExploded()) {
+                g.drawString(mc.font, "§c⚠ РАКЕТА В ВОЗДУХЕ: §fПРИБЛИЖЕНИЕ К ЦЕЛИ!", 18, yBase, 0xFFFFFF);
+            } else {
+                g.drawString(mc.font, "§a☢ ВЗРЫВ ГАЗОВОЙ БОЕГОЛОВКИ!", 18, yBase, 0xFFFFFF);
+            }
+            return;
+        }
+
         ExtractionHeliEntity activeHeli = cachedActiveHeli;
         if (activeHeli != null) {
             letterboxTicks = Math.min(12, letterboxTicks + 1);
             updateHeliCutsceneCamera(mc, activeHeli);
             lastPhase = 100 + activeHeli.getPhase();
+            wasJumpDown = jumpDown;
+            wasSneakDown = sneakDown;
+            return;
+        }
+
+        // 1.5. Самостоятельная тестовая кат-сцена баллистической ракеты (с Тестового планшета!)
+        GasMissileEntity standaloneMissile = cachedStandaloneMissile;
+        if (standaloneMissile != null && !(player.getVehicle() instanceof DropPlaneEntity)) {
+            letterboxTicks = Math.min(12, letterboxTicks + 1);
+            updateStandaloneMissileCamera(mc, standaloneMissile);
+            lastPhase = 300;
             wasJumpDown = jumpDown;
             wasSneakDown = sneakDown;
             return;
@@ -233,6 +272,7 @@ public class CutsceneAndHudHandler {
 
         ExtractionHeliEntity foundHeli = null;
         GasMissileEntity foundExploding = null;
+        GasMissileEntity foundStandalone = null;
 
         // ЕДИНСТВЕННЫЙ проход по сущностям за тик (вместо 30 проходов за кадр!)
         for (Entity e : mc.level.entitiesForRendering()) {
@@ -250,13 +290,15 @@ public class CutsceneAndHudHandler {
                     HELI_SOUNDS.put(heli.getId(), s);
                     mc.getSoundManager().play(s);
                 }
-            } else if (e instanceof GasMissileEntity missile && missile.isExploded()) {
-                foundExploding = missile;
+            } else if (e instanceof GasMissileEntity missile) {
+                if (missile.isExploded()) foundExploding = missile;
+                if (missile.isStandaloneCinematicCam()) foundStandalone = missile;
             }
         }
 
         cachedActiveHeli = foundHeli;
         cachedExplodingMissile = foundExploding;
+        cachedStandaloneMissile = foundStandalone;
 
         if (player.getVehicle() instanceof DropPlaneEntity plane) {
             if (activeCabinSound == null || activeCabinSound.isStopped()) {
@@ -271,7 +313,7 @@ public class CutsceneAndHudHandler {
                     || p == DropPlaneEntity.PHASE_CARGO_BAY_INTRO;
         } else {
             activeCabinSound = null;
-            cachedCutsceneRunning = foundHeli != null || cutsceneActive || ClientDropState.gulagState == GulagManager.GSTATE_INTRO;
+            cachedCutsceneRunning = foundHeli != null || foundStandalone != null || cutsceneActive || ClientDropState.gulagState == GulagManager.GSTATE_INTRO;
         }
 
         // Раз в 4 тика кэшируем противогаз, шприц и ближайшего нокнутого союзника (не сканируем инвентарь 144 раза в сек!)
@@ -421,6 +463,11 @@ public class CutsceneAndHudHandler {
         applySmoothCutsceneCamera(mc, camPos, lookTarget, baseRoll, shake, plane.tickCount, phaseJustChanged);
     }
 
+    /**
+     * Кат-сцена от 1-го лица: двое вооружённых бойцов ведут вас по тюремному коридору в камеру ГУЛАГа!
+     * Глаза игрока идут ровно на высоте роста (ay + 1.62) с живым покачиванием шагов, взглядами на конвоиров
+     * слева/справа и толчком в камеру перед захлопыванием железных ворот!
+     */
     private static void updateGulagIntroCamera(Minecraft mc, LocalPlayer player) {
         if (mc.level == null) return;
         if (cameraDummy == null || cameraDummy.level() != mc.level) {
@@ -429,39 +476,101 @@ public class CutsceneAndHudHandler {
         if (cameraDummy == null) return;
 
         boolean snap = (lastPhase != 200);
-        float t = smoothstep(Mth.clamp(ClientDropState.gulagIntroElapsed / (float) GulagManager.INTRO_TICKS, 0.0F, 1.0F));
+        float elapsed = ClientDropState.gulagIntroElapsed;
+        float prog = Mth.clamp(elapsed / (float) GulagManager.INTRO_TICKS, 0.0F, 1.0F);
+
         double ax = ClientDropState.gulagArenaX;
         double ay = ClientDropState.gulagArenaY;
         double az = ClientDropState.gulagArenaZ;
-        double sign = ClientDropState.gulagSideA ? -1.0 : 1.0;
+        double fwdZ = ClientDropState.gulagSideA ? 1.0 : -1.0;
+        double leftSignX = fwdZ;
 
-        // Плавный кинематографический пролёт камеры от балкона над душевыми арены ГУЛАГа
-        // через центральный пьедестал флага прямо в стартовую камеру бойца!
-        double startX = ax + 6.5 * sign;
-        double startY = ay + 6.2;
-        double startZ = az - 4.5 * sign;
+        // 0..76%: конвоиры ведут вас по коридору (z = ±24.8 -> ±14.5)
+        // 76..92%: толчок через открытую железную дверь внутрь стартовой камеры (z = ±14.5 -> ±11.2)
+        // 92..100%: выравнивание взгляда прямо на арену ГУЛАГа и соперника/босса!
+        double zCoord;
+        float bobAmp;
+        float shoveTilt = 0.0F;
+        if (prog < 0.76F) {
+            float u = smoothstep(prog / 0.76F);
+            zCoord = az - fwdZ * Mth.lerp(u, 24.8, 14.5);
+            bobAmp = 1.0F;
+        } else if (prog < 0.92F) {
+            float u = smoothstep((prog - 0.76F) / 0.16F);
+            zCoord = az - fwdZ * Mth.lerp(u, 14.5, 11.1);
+            bobAmp = 0.35F;
+            shoveTilt = Mth.sin(u * (float) Math.PI) * 7.5F;
+        } else {
+            zCoord = az - fwdZ * 11.1;
+            bobAmp = 0.0F;
+        }
 
-        double midX = ax + 2.8 * sign;
-        double midY = ay + 3.2;
-        double midZ = az + 2.5 * sign;
+        // Реалистичное покачивание головы при каждом шаге конвоя
+        float stepBobY = Math.abs(Mth.sin(elapsed * 0.24F)) * 0.075F * bobAmp;
+        float stepSwayX = Mth.cos(elapsed * 0.24F) * 0.045F * bobAmp;
 
-        double endX = ax;
-        double endY = ay + 1.65;
-        double endZ = az + 11.0 * sign;
+        // Естественные взгляды пленника: сначала немного на левого бойца, затем на правого, затем вперёд на ворота и арену!
+        float lookLatOffset = 0.0F;
+        float lookPitchOffset = 0.0F;
+        if (prog < 0.36F) {
+            float g = Mth.sin((prog / 0.36F) * (float) Math.PI);
+            lookLatOffset = (float) (leftSignX * 1.15 * g);
+            lookPitchOffset = -0.15F * g;
+        } else if (prog < 0.68F) {
+            float g = Mth.sin(((prog - 0.36F) / 0.32F) * (float) Math.PI);
+            lookLatOffset = (float) (-leftSignX * 1.10 * g);
+            lookPitchOffset = -0.10F * g;
+        } else if (prog < 0.88F) {
+            // При толчке в камеру голова слегка клюёт вниз и возвращается на соперника
+            float g = Mth.sin(((prog - 0.68F) / 0.20F) * (float) Math.PI);
+            lookPitchOffset = -0.55F * g;
+        }
 
-        // Квадратичная кривая Безье для идеально плавного киношного движения камеры!
-        float inv = 1.0F - t;
-        double camX = inv * inv * startX + 2.0 * inv * t * midX + t * t * endX;
-        double camY = inv * inv * startY + 2.0 * inv * t * midY + t * t * endY;
-        double camZ = inv * inv * startZ + 2.0 * inv * t * midZ + t * t * endZ;
+        Vec3 camPos = new Vec3(ax + stepSwayX, ay + 1.60 + stepBobY, zCoord);
+        Vec3 lookTarget = new Vec3(ax + lookLatOffset, ay + 1.52 + lookPitchOffset, zCoord + fwdZ * 4.5);
 
-        // Взгляд плавно переходит с центра арены на противоположную клетку соперника / Босса!
-        double lookX = ax;
-        double lookY = Mth.lerp(t, ay + 1.2, ay + 1.6);
-        double lookZ = Mth.lerp(t, az, az - 9.0 * sign);
+        float wakeRoll = prog < 0.18F ? (1.0F - prog / 0.18F) * 8.0F : 0.0F;
+        float walkRoll = Mth.sin(elapsed * 0.24F) * 1.65F * bobAmp;
+        float roll = wakeRoll + walkRoll + shoveTilt;
 
-        float roll = Mth.sin(t * (float) Math.PI) * 3.2F;
-        applySmoothCutsceneCamera(mc, new Vec3(camX, camY, camZ), new Vec3(lookX, lookY, lookZ), roll, 0.14F, player.tickCount, snap);
+        applySmoothCutsceneCamera(mc, camPos, lookTarget, roll, 0.14F, player.tickCount, snap);
+    }
+
+    private static void updateStandaloneMissileCamera(Minecraft mc, GasMissileEntity missile) {
+        if (cameraDummy == null || cameraDummy.level() != mc.level) {
+            cameraDummy = new CutsceneCameraEntity(ModEntities.CUTSCENE_CAMERA.get(), mc.level);
+        }
+        boolean snap = (!cutsceneActive || lastPhase != 300);
+        float mAge = missile.clientAgeSmooth;
+        Vec3 camPos;
+        Vec3 lookTarget;
+        float shake;
+
+        if (!missile.isExploded() && mAge < GasMissileEntity.SILO_OPEN_TICKS + 24.0F) {
+            Vec3 silo = missile.getLaunchPos();
+            float t = smoothstep(mAge / (GasMissileEntity.SILO_OPEN_TICKS + 24.0F));
+            camPos = silo.add(Mth.lerp(t, 15.0, 21.0), Mth.lerp(t, 5.8, 15.5), Mth.lerp(t, 15.0, 19.0));
+            Vec3 mPos = missile.samplePosition(mAge);
+            lookTarget = new Vec3(Mth.lerp(t, silo.x, mPos.x), Math.max(silo.y + 1.8, mPos.y), Mth.lerp(t, silo.z, mPos.z));
+            shake = mAge >= 22.0F ? 0.65F : 0.20F;
+        } else if (!missile.isExploded()) {
+            float t = smoothstep((mAge - (GasMissileEntity.SILO_OPEN_TICKS + 24.0F))
+                    / (float) (GasMissileEntity.IMPACT_TICK - (GasMissileEntity.SILO_OPEN_TICKS + 24.0F)));
+            Vec3 mPos = missile.samplePosition(mAge);
+            camPos = mPos.add(Mth.lerp(t, 20.0, 28.0), Mth.lerp(t, 8.0, 18.0), Mth.lerp(t, 16.0, -20.0));
+            lookTarget = mPos;
+            shake = 0.50F;
+        } else {
+            int post = missile.getAgeTicks() - GasMissileEntity.IMPACT_TICK;
+            if (post <= 2) missileFlashTicks = 14;
+            Vec3 imp = missile.getImpactPos();
+            float st = smoothstep(post / 45.0F);
+            camPos = imp.add(Mth.lerp(st, 36.0, 58.0), Mth.lerp(st, 22.0, 40.0), Mth.lerp(st, 36.0, 58.0));
+            lookTarget = imp.add(0.0, 6.0, 0.0);
+            shake = post < 22 ? 1.85F * (1.0F - post / 22.0F) : 0.18F;
+        }
+
+        applySmoothCutsceneCamera(mc, camPos, lookTarget, 0.0F, shake, missile.tickCount, snap);
     }
 
     private static void applySmoothCutsceneCamera(Minecraft mc, Vec3 camPos, Vec3 lookTarget,
@@ -528,6 +637,12 @@ public class CutsceneAndHudHandler {
 
     @SubscribeEvent
     public static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
+        if (isGulagFirstPersonLocked()) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.options.getCameraType() != CameraType.FIRST_PERSON) {
+                mc.options.setCameraType(CameraType.FIRST_PERSON);
+            }
+        }
         if (cutsceneActive) {
             float pt = (float) event.getPartialTick();
             event.setYaw(Mth.rotLerp(pt, prevCamYaw, targetCamYaw));
@@ -661,7 +776,10 @@ public class CutsceneAndHudHandler {
             g.fill(0, 0, w, h, (crimsonA << 24) | 0x3A0808);
 
             int yBase = h - (int) (h * 0.11F) - 42;
-            g.drawCenteredString(mc.font, "§c§l⛓ ДОБРО ПОЖАЛОВАТЬ В ГУЛАГ ⛓", w / 2, yBase, 0xFFFFFF);
+            String header = prog < 0.75F
+                    ? "§c§l⛓ КОНВОЙ — ДОБРО ПОЖАЛОВАТЬ В ГУЛАГ ⛓"
+                    : "§c§l⛓ ГОТОВЬСЯ К БОЮ ЗА СВОБОДУ! ⛓";
+            g.drawCenteredString(mc.font, header, w / 2, yBase, 0xFFFFFF);
             String sub = ClientDropState.gulagBossMode
                     ? "§fПобеди §cОХРАННИКА ГУЛАГА§f, чтобы вернуть свой лут и вернуться в бой!"
                     : "§fПобеди §e" + ClientDropState.gulagOpponentName + "§f, чтобы вернуть свой лут и вернуться в бой!";
@@ -675,6 +793,19 @@ public class CutsceneAndHudHandler {
         // Активный боевой HUD внутри ГУЛАГа (Балкон / Отсчёт / Бой / Овертайм с флагом!)
         if (ClientDropState.gulagState != GulagManager.GSTATE_NONE) {
             renderActiveGulagHud(mc, g, w, h);
+        }
+
+        if (cachedStandaloneMissile != null && !(player.getVehicle() instanceof DropPlaneEntity)) {
+            int yBase = h - (int) (h * 0.11F) - 38;
+            float mAge = cachedStandaloneMissile.clientAgeSmooth;
+            if (mAge < GasMissileEntity.SILO_OPEN_TICKS + 18) {
+                g.drawString(mc.font, "§c⚠ ШАХТА БУНКЕРА ОТКРЫТА: §fПУСК БАЛЛИСТИЧЕСКОЙ РАКЕТЫ!", 18, yBase, 0xFFFFFF);
+            } else if (!cachedStandaloneMissile.isExploded()) {
+                g.drawString(mc.font, "§c⚠ РАКЕТА В ВОЗДУХЕ: §fПРИБЛИЖЕНИЕ К ЦЕЛИ!", 18, yBase, 0xFFFFFF);
+            } else {
+                g.drawString(mc.font, "§a☢ ВЗРЫВ ГАЗОВОЙ БОЕГОЛОВКИ!", 18, yBase, 0xFFFFFF);
+            }
+            return;
         }
 
         ExtractionHeliEntity activeHeli = cachedActiveHeli;
@@ -698,7 +829,9 @@ public class CutsceneAndHudHandler {
 
         // 2. Пелена газа + Противогаз
         float curR = ClientDropState.getInterpolatedZoneRadius(pt);
+        boolean inGulagSafe = ClientDropState.isLocalPlayerInGulagSafeZone(player);
         boolean inGas = ClientDropState.zoneActive
+                && !inGulagSafe
                 && !(player.getVehicle() instanceof DropPlaneEntity)
                 && Math.hypot(player.getX() - ClientDropState.zoneCenterX, player.getZ() - ClientDropState.zoneCenterZ) > curR;
         ItemStack mask = cachedLocalMask;
@@ -958,9 +1091,14 @@ public class CutsceneAndHudHandler {
 
         double distToCenter = Math.hypot(player.getX() - ClientDropState.zoneCenterX, player.getZ() - ClientDropState.zoneCenterZ);
         double distEdge = curR - distToCenter;
-        String distLine = distEdge >= 0
-                ? String.format("§7До зоны газа: §a%.0f м", distEdge)
-                : String.format("§cВ ГАЗЕ! До зоны: §e%.0f м", -distEdge);
+        String distLine;
+        if (ClientDropState.isLocalPlayerInGulagSafeZone(player)) {
+            distLine = "§a⛓ В ГУЛАГЕ (защита от газа)";
+        } else {
+            distLine = distEdge >= 0
+                    ? String.format("§7До зоны газа: §a%.0f м", distEdge)
+                    : String.format("§cВ ГАЗЕ! До зоны: §e%.0f м", -distEdge);
+        }
         g.drawString(mc.font, distLine, bx + 5, by + 15, 0xFFFFFF);
 
         double mult = Math.pow(2.0, Math.min(20, Math.max(0, ClientDropState.zoneStage - 1)));
@@ -1106,6 +1244,7 @@ public class CutsceneAndHudHandler {
         wasAllyReviveHeld = false;
         cachedActiveHeli = null;
         cachedExplodingMissile = null;
+        cachedStandaloneMissile = null;
         cachedCutsceneRunning = false;
         cachedLocalMask = ItemStack.EMPTY;
         cachedNearestDownedAlly = null;

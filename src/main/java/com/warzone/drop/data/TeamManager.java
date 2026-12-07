@@ -302,7 +302,11 @@ public class TeamManager {
 
     public static void startMatch(ServerLevel level, List<ServerPlayer> participants) {
         activeMatchLevel = level;
-        GulagManager.resetForNewMatch();
+        double gCenterX = GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterX
+                : (participants.isEmpty() ? 0.0 : participants.get(0).getX());
+        double gCenterZ = GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterZ
+                : (participants.isEmpty() ? 0.0 : participants.get(0).getZ());
+        GulagManager.spawnArenaForMatch(level, gCenterX, gCenterZ, GasZoneManager.cfgStartRadius);
         MATCH_PARTICIPANTS.clear();
         ELIMINATED_SPECTATORS.clear();
         PLAYER_KILLS.clear();
@@ -342,7 +346,11 @@ public class TeamManager {
         matchActive = false;
         victoryTriggered = false;
         teamRevealActiveTicks = 0;
-        GulagManager.resetForNewMatch();
+        double gCenterX = GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterX
+                : (participants.isEmpty() ? 0.0 : participants.get(0).getX());
+        double gCenterZ = GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterZ
+                : (participants.isEmpty() ? 0.0 : participants.get(0).getZ());
+        GulagManager.spawnArenaForMatch(level, gCenterX, gCenterZ, GasZoneManager.cfgStartRadius);
         MATCH_PARTICIPANTS.clear();
         ELIMINATED_SPECTATORS.clear();
         initialGroupCount = 0;
@@ -601,6 +609,8 @@ public class TeamManager {
         SyncTeamsS2CPacket pkt = new SyncTeamsS2CPacket(
                 maxTeamSize, maxLivesPerPlayer, matchActive,
                 teamRevealEnabled, teamRevealIntervalSeconds,
+                GulagManager.isArenaBuiltOnMap(), GulagManager.getArenaMapX(), GulagManager.getArenaMapY(), GulagManager.getArenaMapZ(),
+                GulagManager.gulagEnabled, GulagManager.isUsingCustomCoords(), GulagManager.isUsingCustomBuilding(), GulagManager.isAutoSurfaceY(),
                 PLAYER_TEAMS, PLAYER_NAMES, PLAYER_LIVES, PLAYER_KILLS, ELIMINATED_SPECTATORS
         );
         for (ServerPlayer sp : level.players()) {
