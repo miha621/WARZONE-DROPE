@@ -47,5 +47,14 @@
   "creativetab.warzonedrop.warzone_tab": "Warzone — Высадка и тактика",
   "item.warzonedrop.test_tablet": "Тестовый планшет кат-сцен (Warzone)",
   "block.warzonedrop.gulag_console": "Пульт управления ГУЛАГом",
-  "item.warzonedrop.gulag_console": "Пульт управления ГУЛАГом"
+  "item.warzonedrop.gulag_console": "Пульт управления ГУЛАГом",
+  "entity.warzonedrop.gulag_boss": "Босс-Охранник ГУЛАГа",
+  "item.warzonedrop.nikto_helmet": "Маска «Никто»",
+  "item.warzonedrop.nikto_chestplate": "Бронежилет «Никто»",
+  "item.warzonedrop.nikto_leggings": "Штаны «Никто»",
+  "item.warzonedrop.nikto_boots": "Ботинки «Никто»",
+  "item.warzonedrop.ghost_helmet": "Маска «Гоуст»",
+  "item.warzonedrop.ghost_chestplate": "Куртка и разгрузка «Гоуст»",
+  "item.warzonedrop.ghost_leggings": "Штаны «Гоуст»",
+  "item.warzonedrop.ghost_boots": "Ботинки «Гоуст»"
 }
