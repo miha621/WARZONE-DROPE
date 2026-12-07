@@ -346,11 +346,6 @@ public class TeamManager {
         matchActive = false;
         victoryTriggered = false;
         teamRevealActiveTicks = 0;
-        double gCenterX = GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterX
-                : (participants.isEmpty() ? 0.0 : participants.get(0).getX());
-        double gCenterZ = GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterZ
-                : (participants.isEmpty() ? 0.0 : participants.get(0).getZ());
-        GulagManager.spawnArenaForMatch(level, gCenterX, gCenterZ, GasZoneManager.cfgStartRadius);
         MATCH_PARTICIPANTS.clear();
         ELIMINATED_SPECTATORS.clear();
         initialGroupCount = 0;

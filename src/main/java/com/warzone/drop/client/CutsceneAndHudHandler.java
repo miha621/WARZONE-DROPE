@@ -164,19 +164,6 @@ public class CutsceneAndHudHandler {
         }
 
         // 1. Проверяем активный ВЕРТОЛЁТ ПОБЕДЫ (эвакуация победителя/команды!)
-        if (cachedStandaloneMissile != null && !(player.getVehicle() instanceof DropPlaneEntity)) {
-            int yBase = h - (int) (h * 0.11F) - 38;
-            float mAge = cachedStandaloneMissile.clientAgeSmooth;
-            if (mAge < GasMissileEntity.SILO_OPEN_TICKS + 18) {
-                g.drawString(mc.font, "§c⚠ ШАХТА БУНКЕРА ОТКРЫТА: §fПУСК БАЛЛИСТИЧЕСКОЙ РАКЕТЫ!", 18, yBase, 0xFFFFFF);
-            } else if (!cachedStandaloneMissile.isExploded()) {
-                g.drawString(mc.font, "§c⚠ РАКЕТА В ВОЗДУХЕ: §fПРИБЛИЖЕНИЕ К ЦЕЛИ!", 18, yBase, 0xFFFFFF);
-            } else {
-                g.drawString(mc.font, "§a☢ ВЗРЫВ ГАЗОВОЙ БОЕГОЛОВКИ!", 18, yBase, 0xFFFFFF);
-            }
-            return;
-        }
-
         ExtractionHeliEntity activeHeli = cachedActiveHeli;
         if (activeHeli != null) {
             letterboxTicks = Math.min(12, letterboxTicks + 1);
