@@ -29,6 +29,7 @@ public class ModCreativeTabs {
 
                         // Тактический планшет и снаряжение
                         output.accept(ModItems.DROP_TABLET.get());
+                        output.accept(ModItems.TEST_TABLET.get());
                         output.accept(GasMaskItem.createFreshMask());
                         output.accept(ModItems.GAS_FILTER.get());
                         output.accept(ModItems.ARMOR_PLATE.get());

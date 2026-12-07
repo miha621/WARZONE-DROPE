@@ -1,6 +1,7 @@
 package com.warzone.drop.client;
 
 import com.warzone.drop.data.DropManager;
+import com.warzone.drop.data.GulagManager;
 import com.warzone.drop.data.WarzonePlayerData;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
@@ -96,6 +97,36 @@ public class ClientDropState {
     public static boolean revivingAllyActive = false;
     public static String revivingAllyName = "";
     public static int revivingAllyTicks = 0;
+
+    // Состояние ГУЛАГа и плавной интро-катсцены
+    public static int gulagState = GulagManager.GSTATE_NONE;
+    public static int gulagTimerTicks = 0;
+    public static int gulagMaxTicks = 1;
+    public static float gulagIntroElapsed = 0.0F;
+    public static double gulagArenaX = 0.0, gulagArenaY = 0.0, gulagArenaZ = 0.0;
+    public static boolean gulagSideA = true;
+    public static boolean gulagBossMode = false;
+    public static float gulagFlagProgress = 0.0F;
+    public static String gulagOpponentName = "";
+    public static String gulagWeaponLabel = "";
+
+    public static void updateGulagState(int state, int timerTicks, int maxTicks,
+                                        double ax, double ay, double az,
+                                        boolean sideA, boolean bossMode, float flagProg,
+                                        String oppName, String weaponLabel) {
+        if (state == GulagManager.GSTATE_INTRO && gulagState != GulagManager.GSTATE_INTRO) {
+            gulagIntroElapsed = 0.0F;
+        }
+        gulagState = state;
+        gulagTimerTicks = timerTicks;
+        gulagMaxTicks = Math.max(1, maxTicks);
+        gulagArenaX = ax; gulagArenaY = ay; gulagArenaZ = az;
+        gulagSideA = sideA;
+        gulagBossMode = bossMode;
+        gulagFlagProgress = flagProg;
+        gulagOpponentName = oppName;
+        gulagWeaponLabel = weaponLabel;
+    }
 
     public static void setPlayerState(int playerId, int state) {
         if (state == DropManager.STATE_NONE) PLAYER_STATES.remove(playerId);
@@ -251,6 +282,10 @@ public class ClientDropState {
     public static void tickClient() {
         if (localUavTicks > 0) localUavTicks--;
         if (gasMaskAnimTicks > 0) gasMaskAnimTicks--;
+        if (gulagState != GulagManager.GSTATE_NONE) {
+            if (gulagTimerTicks > 0) gulagTimerTicks--;
+            if (gulagState == GulagManager.GSTATE_INTRO) gulagIntroElapsed += 1.0F;
+        }
 
         if (teamRevealTicksLeft > 0) {
             teamRevealTicksLeft--;
@@ -312,5 +347,8 @@ public class ClientDropState {
         localBeingRevivedByAlly = false;
         revivingAllyActive = false;
         revivingAllyTicks = 0;
+        gulagState = GulagManager.GSTATE_NONE;
+        gulagTimerTicks = 0;
+        gulagIntroElapsed = 0.0F;
     }
 }

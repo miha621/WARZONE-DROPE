@@ -70,7 +70,7 @@ public class DropTabletAnimHandler {
             return;
         }
 
-        boolean nowHolding = player.getMainHandItem().is(ModItems.DROP_TABLET.get());
+        boolean nowHolding = player.getMainHandItem().is(ModItems.DROP_TABLET.get()) || player.getMainHandItem().is(ModItems.TEST_TABLET.get());
         int curSlot = player.getInventory().selected;
 
         if (nowHolding) {
@@ -109,7 +109,8 @@ public class DropTabletAnimHandler {
         if (player == null || mc.level == null) return;
         if (CutsceneAndHudHandler.isAnyCutsceneRunningFast()) return;
         if (ClientDropState.localDowned && ClientDropState.localSelfReviving) return;
-        if (!player.getMainHandItem().is(ModItems.DROP_TABLET.get())) return;
+        boolean isTestTab = player.getMainHandItem().is(ModItems.TEST_TABLET.get());
+        if (!player.getMainHandItem().is(ModItems.DROP_TABLET.get()) && !isTestTab) return;
 
         float pt = event.getPartialTick();
         float t = Mth.lerp(pt, prevEquipTicks, equipTicks);
@@ -167,9 +168,15 @@ public class DropTabletAnimHandler {
         ps.mulPose(Axis.ZP.rotationDegrees(Mth.lerp(raise, -10.0F, 1.5F)));
         ps.scale(0.66F, -0.66F, -0.66F);
 
-        DropTabletItemRenderer.renderTabletStandalone(
-                ps, buffer, light, OverlayTexture.NO_OVERLAY,
-                screenMode, screenBright, age, false);
+        if (isTestTab) {
+            TestTabletItemRenderer.renderTestTabletStandalone(
+                    ps, buffer, light, OverlayTexture.NO_OVERLAY,
+                    screenMode, screenBright, age, false);
+        } else {
+            DropTabletItemRenderer.renderTabletStandalone(
+                    ps, buffer, light, OverlayTexture.NO_OVERLAY,
+                    screenMode, screenBright, age, false);
+        }
         ps.popPose();
 
         // --- Б. ПРАВАЯ РУКА ИГРОКА (УДЕРЖИВАЕТ ПЛАНШЕТ СПРАВА) ---

@@ -3,6 +3,7 @@ package com.warzone.drop.client;
 import com.warzone.drop.WarzoneDropMod;
 import com.warzone.drop.client.syringe.SelfReviveItemRenderer;
 import com.warzone.drop.data.DropManager;
+import com.warzone.drop.data.GulagManager;
 import com.warzone.drop.data.TeamManager;
 import com.warzone.drop.data.WarzonePlayerData;
 import com.warzone.drop.entity.CutsceneCameraEntity;
@@ -137,7 +138,45 @@ public class CutsceneAndHudHandler {
         boolean jumpPressed = jumpDown && !wasJumpDown;
         boolean sneakPressed = sneakDown && !wasSneakDown;
 
+        // 0. Плавная кинематографическая кат-сцена попадания в ГУЛАГ!
+        if (ClientDropState.gulagState == GulagManager.GSTATE_INTRO) {
+            letterboxTicks = Math.min(12, letterboxTicks + 1);
+            updateGulagIntroCamera(mc, player);
+            lastPhase = 200;
+            wasJumpDown = jumpDown;
+            wasSneakDown = sneakDown;
+            return;
+        }
+
         // 1. Проверяем активный ВЕРТОЛЁТ ПОБЕДЫ (эвакуация победителя/команды!)
+        // 0. КИНЕМАТОГРАФИЧЕСКИЙ HUD КАТ-СЦЕНЫ ПОПАДАНИЯ В ГУЛАГ (плавный fade-in из темноты + заголовок!)
+        if (ClientDropState.gulagState == GulagManager.GSTATE_INTRO) {
+            float prog = Mth.clamp(ClientDropState.gulagIntroElapsed / (float) GulagManager.INTRO_TICKS, 0.0F, 1.0F);
+            // Плавное пробуждение из тьмы (0..28% интро) + атмосферная виньетка
+            if (prog < 0.30F) {
+                int blackA = (int) ((1.0F - prog / 0.30F) * 245.0F);
+                g.fill(0, 0, w, h, (blackA << 24));
+            }
+            int crimsonA = (int) (Mth.sin(prog * (float) Math.PI) * 38.0F);
+            g.fill(0, 0, w, h, (crimsonA << 24) | 0x3A0808);
+
+            int yBase = h - (int) (h * 0.11F) - 42;
+            g.drawCenteredString(mc.font, "§c§l⛓ ДОБРО ПОЖАЛОВАТЬ В ГУЛАГ ⛓", w / 2, yBase, 0xFFFFFF);
+            String sub = ClientDropState.gulagBossMode
+                    ? "§fПобеди §cОХРАННИКА ГУЛАГА§f, чтобы вернуть свой лут и вернуться в бой!"
+                    : "§fПобеди §e" + ClientDropState.gulagOpponentName + "§f, чтобы вернуть свой лут и вернуться в бой!";
+            g.drawCenteredString(mc.font, sub, w / 2, yBase + 13, 0xFFFFFF);
+            if (!ClientDropState.gulagWeaponLabel.isEmpty()) {
+                g.drawCenteredString(mc.font, "§7ВЫДАННОЕ ОРУЖИЕ (TaCZ): §a" + ClientDropState.gulagWeaponLabel, w / 2, yBase + 26, 0xFFFFFF);
+            }
+            return;
+        }
+
+        // Активный боевой HUD внутри ГУЛАГа (Балкон / Отсчёт / Бой / Овертайм с флагом!)
+        if (ClientDropState.gulagState != GulagManager.GSTATE_NONE) {
+            renderActiveGulagHud(mc, g, w, h);
+        }
+
         ExtractionHeliEntity activeHeli = cachedActiveHeli;
         if (activeHeli != null) {
             letterboxTicks = Math.min(12, letterboxTicks + 1);
@@ -260,7 +299,7 @@ public class CutsceneAndHudHandler {
                     || p == DropPlaneEntity.PHASE_CARGO_BAY_INTRO;
         } else {
             activeCabinSound = null;
-            cachedCutsceneRunning = foundHeli != null || cutsceneActive;
+            cachedCutsceneRunning = foundHeli != null || cutsceneActive || ClientDropState.gulagState == GulagManager.GSTATE_INTRO;
         }
 
         // Раз в 4 тика кэшируем противогаз, шприц и ближайшего нокнутого союзника (не сканируем инвентарь 144 раза в сек!)
@@ -408,6 +447,49 @@ public class CutsceneAndHudHandler {
         }
 
         applySmoothCutsceneCamera(mc, camPos, lookTarget, baseRoll, shake, plane.tickCount, phaseJustChanged);
+    }
+
+    private static void updateGulagIntroCamera(Minecraft mc, LocalPlayer player) {
+        if (mc.level == null) return;
+        if (cameraDummy == null || cameraDummy.level() != mc.level) {
+            cameraDummy = ModEntities.CUTSCENE_CAMERA.get().create(mc.level);
+        }
+        if (cameraDummy == null) return;
+
+        boolean snap = (lastPhase != 200);
+        float t = smoothstep(Mth.clamp(ClientDropState.gulagIntroElapsed / (float) GulagManager.INTRO_TICKS, 0.0F, 1.0F));
+        double ax = ClientDropState.gulagArenaX;
+        double ay = ClientDropState.gulagArenaY;
+        double az = ClientDropState.gulagArenaZ;
+        double sign = ClientDropState.gulagSideA ? -1.0 : 1.0;
+
+        // Плавный кинематографический пролёт камеры от балкона над душевыми арены ГУЛАГа
+        // через центральный пьедестал флага прямо в стартовую камеру бойца!
+        double startX = ax + 6.5 * sign;
+        double startY = ay + 6.2;
+        double startZ = az - 4.5 * sign;
+
+        double midX = ax + 2.8 * sign;
+        double midY = ay + 3.2;
+        double midZ = az + 2.5 * sign;
+
+        double endX = ax;
+        double endY = ay + 1.65;
+        double endZ = az + 11.0 * sign;
+
+        // Квадратичная кривая Безье для идеально плавного киношного движения камеры!
+        float inv = 1.0F - t;
+        double camX = inv * inv * startX + 2.0 * inv * t * midX + t * t * endX;
+        double camY = inv * inv * startY + 2.0 * inv * t * midY + t * t * endY;
+        double camZ = inv * inv * startZ + 2.0 * inv * t * midZ + t * t * endZ;
+
+        // Взгляд плавно переходит с центра арены на противоположную клетку соперника / Босса!
+        double lookX = ax;
+        double lookY = Mth.lerp(t, ay + 1.2, ay + 1.6);
+        double lookZ = Mth.lerp(t, az, az - 9.0 * sign);
+
+        float roll = Mth.sin(t * (float) Math.PI) * 3.2F;
+        applySmoothCutsceneCamera(mc, new Vec3(camX, camY, camZ), new Vec3(lookX, lookY, lookZ), roll, 0.14F, player.tickCount, snap);
     }
 
     private static void applySmoothCutsceneCamera(Minecraft mc, Vec3 camPos, Vec3 lookTarget,
@@ -595,6 +677,34 @@ public class CutsceneAndHudHandler {
             g.fill(0, h - barH, w, h, 0xFF050709);
         }
 
+        // 0. КИНЕМАТОГРАФИЧЕСКИЙ HUD КАТ-СЦЕНЫ ПОПАДАНИЯ В ГУЛАГ (плавный fade-in из темноты + заголовок!)
+        if (ClientDropState.gulagState == GulagManager.GSTATE_INTRO) {
+            float prog = Mth.clamp(ClientDropState.gulagIntroElapsed / (float) GulagManager.INTRO_TICKS, 0.0F, 1.0F);
+            // Плавное пробуждение из тьмы (0..28% интро) + атмосферная виньетка
+            if (prog < 0.30F) {
+                int blackA = (int) ((1.0F - prog / 0.30F) * 245.0F);
+                g.fill(0, 0, w, h, (blackA << 24));
+            }
+            int crimsonA = (int) (Mth.sin(prog * (float) Math.PI) * 38.0F);
+            g.fill(0, 0, w, h, (crimsonA << 24) | 0x3A0808);
+
+            int yBase = h - (int) (h * 0.11F) - 42;
+            g.drawCenteredString(mc.font, "§c§l⛓ ДОБРО ПОЖАЛОВАТЬ В ГУЛАГ ⛓", w / 2, yBase, 0xFFFFFF);
+            String sub = ClientDropState.gulagBossMode
+                    ? "§fПобеди §cОХРАННИКА ГУЛАГА§f, чтобы вернуть свой лут и вернуться в бой!"
+                    : "§fПобеди §e" + ClientDropState.gulagOpponentName + "§f, чтобы вернуть свой лут и вернуться в бой!";
+            g.drawCenteredString(mc.font, sub, w / 2, yBase + 13, 0xFFFFFF);
+            if (!ClientDropState.gulagWeaponLabel.isEmpty()) {
+                g.drawCenteredString(mc.font, "§7ВЫДАННОЕ ОРУЖИЕ (TaCZ): §a" + ClientDropState.gulagWeaponLabel, w / 2, yBase + 26, 0xFFFFFF);
+            }
+            return;
+        }
+
+        // Активный боевой HUD внутри ГУЛАГа (Балкон / Отсчёт / Бой / Овертайм с флагом!)
+        if (ClientDropState.gulagState != GulagManager.GSTATE_NONE) {
+            renderActiveGulagHud(mc, g, w, h);
+        }
+
         ExtractionHeliEntity activeHeli = cachedActiveHeli;
         if (activeHeli != null) {
             int cx = w / 2;
@@ -745,6 +855,47 @@ public class CutsceneAndHudHandler {
                 g.renderOutline(cx - 102, py - 2, 204, 15, 0xFF42E078);
                 g.drawCenteredString(mc.font, "§f[ §eSHIFT §f] — Отцепить парашют", cx, py + 2, 0xFFFFFF);
             }
+        }
+    }
+
+    private static void renderActiveGulagHud(Minecraft mc, GuiGraphics g, int w, int h) {
+        int st = ClientDropState.gulagState;
+        int sec = Math.max(0, (ClientDropState.gulagTimerTicks + 19) / 20);
+        int cx = w / 2;
+
+        if (st == GulagManager.GSTATE_BALCONY_WAIT) {
+            int bw = 248, bh = 30, bx = cx - bw / 2, by = 12;
+            g.fill(bx, by, bx + bw, by + bh, 0xCC120A0A);
+            g.renderOutline(bx, by, bw, bh, 0xFFE8A838);
+            g.drawCenteredString(mc.font, "§e⛓ БАЛКОН ГУЛАГА — " + ClientDropState.gulagOpponentName, cx, by + 5, 0xFFFFFF);
+            g.drawCenteredString(mc.font, "§7Наблюдайте за ареной и кидайте камни (снежки) на [ПКМ]!", cx, by + 17, 0xFFFFFF);
+            return;
+        }
+
+        int bw = 236, bh = 40, bx = cx - bw / 2, by = 10;
+        int border = (st == GulagManager.GSTATE_OVERTIME) ? 0xFFF5C838 : 0xFFE84238;
+        g.fill(bx, by, bx + bw, by + bh, 0xCC12080A);
+        g.renderOutline(bx, by, bw, bh, border);
+
+        String title;
+        if (st == GulagManager.GSTATE_COUNTDOWN) {
+            title = "§e⛓ ПРИГОТОВИТЬСЯ К БОЮ: §c§l" + Math.max(1, sec);
+        } else if (st == GulagManager.GSTATE_OVERTIME) {
+            title = String.format("§6§l⚑ ОВЕРТАЙМ — ЗАХВАТИ ФЛАГ! §f(%dс)", sec);
+        } else {
+            title = String.format("§c⛓ ГУЛАГ §7vs §f%s  §e%dс", ClientDropState.gulagOpponentName, sec);
+        }
+        g.drawCenteredString(mc.font, title, cx, by + 5, 0xFFFFFF);
+        g.drawCenteredString(mc.font, "§a" + ClientDropState.gulagWeaponLabel, cx, by + 17, 0xFFFFFF);
+        g.drawCenteredString(mc.font, "§7Победа вернёт весь ваш лут + высадку на парашюте!", cx, by + 28, 0xFFFFFF);
+
+        // Прогресс-бар захвата флага в овертайме
+        if (st == GulagManager.GSTATE_OVERTIME && ClientDropState.gulagFlagProgress > 0.01F) {
+            int fw = 150, fh = 7, fx = cx - fw / 2, fy = by + bh + 6;
+            g.fill(fx - 1, fy - 1, fx + fw + 1, fy + fh + 1, 0xDD141008);
+            g.fill(fx, fy, fx + (int) (fw * Mth.clamp(ClientDropState.gulagFlagProgress, 0.0F, 1.0F)), fy + fh, 0xFFF5D038);
+            g.renderOutline(fx - 1, fy - 1, fw + 2, fh + 2, 0xFFFFE264);
+            g.drawCenteredString(mc.font, String.format("§eЗАХВАТ ФЛАГА: §f%.0f%%", ClientDropState.gulagFlagProgress * 100.0F), cx, fy + 10, 0xFFFFFF);
         }
     }
 

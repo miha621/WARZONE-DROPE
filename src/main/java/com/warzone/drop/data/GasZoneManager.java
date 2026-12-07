@@ -87,6 +87,12 @@ public class GasZoneManager {
     public static double getCenterX() { return centerX; }
     public static double getCenterZ() { return centerZ; }
     public static float getCurrentRadius() { return currentRadius; }
+    public static boolean isLastStageForGulagClose() {
+        if (!active) return false;
+        if (zoneFinished) return true;
+        int closeAt = (totalStages >= 4) ? (totalStages - 1) : totalStages;
+        return currentStage >= closeAt && totalStages >= 2;
+    }
 
     public static int getStageShrinkSeconds(int stageIdx0) {
         if (stageIdx0 < 0 || stageIdx0 >= MAX_STAGES) return cfgShrinkSeconds;
@@ -337,7 +343,7 @@ public class GasZoneManager {
         }
 
         for (ServerPlayer sp : activeLevel.players()) {
-            if (sp.isSpectator() || sp.getVehicle() instanceof DropPlaneEntity) {
+            if (sp.isSpectator() || sp.getVehicle() instanceof DropPlaneEntity || GulagManager.isInGulag(sp.getUUID())) {
                 tryAutoUnequipGasMask(sp, true);
                 continue;
             }
@@ -426,7 +432,7 @@ public class GasZoneManager {
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (!active || activeLevel == null) return;
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
-        if (TeamManager.isEliminatedSpectator(sp.getUUID())) return;
+        if (TeamManager.isEliminatedSpectator(sp.getUUID()) || GulagManager.isInGulag(sp.getUUID())) return;
 
         // Сразу синхронизируем состояние зоны новому клиенту после респавна
         ModMessages.sendToPlayer(new SyncGasZoneS2CPacket(

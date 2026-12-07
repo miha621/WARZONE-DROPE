@@ -19,4 +19,8 @@ public class ClientDropHelper {
     public static void openBuyScreen() {
         Minecraft.getInstance().setScreen(new BuyStationScreen());
     }
+
+    public static void openTestScreen() {
+        Minecraft.getInstance().setScreen(new CutsceneTestScreen());
+    }
 }

@@ -402,10 +402,11 @@ public class WarzonePlayerData {
                         UUID killerId = st.knockedBy;
                         GasZoneManager.tryAutoUnequipGasMask(sp, true);
                         clearDowned(sp);
-                        TeamManager.onPlayerFinalDeath(sp, killerId);
-                        // Отмечаем, чтобы onLivingDeath не списал жизнь второй раз
-                        sp.getPersistentData().putBoolean("wz_death_processed", true);
-                        sp.hurt(sp.damageSources().genericKill(), 1000.0F);
+                        boolean sentToGulag = TeamManager.onPlayerFinalDeath(sp, killerId);
+                        if (!sentToGulag) {
+                            sp.getPersistentData().putBoolean("wz_death_processed", true);
+                            sp.hurt(sp.damageSources().genericKill(), 1000.0F);
+                        }
                         return;
                     }
                 }
@@ -469,6 +470,7 @@ public class WarzonePlayerData {
     @SubscribeEvent
     public static void onLivingHurt(LivingHurtEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
+        if (GulagManager.isInGulag(sp.getUUID())) return;
         if (TeamManager.isFriendlyDamage(sp, event.getSource())) {
             event.setCanceled(true);
             return;
@@ -517,6 +519,7 @@ public class WarzonePlayerData {
     @SubscribeEvent
     public static void onLivingDeath(LivingDeathEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
+        if (GulagManager.isInGulag(sp.getUUID())) return;
 
         if (sp.getPersistentData().getBoolean("wz_death_processed")) {
             sp.getPersistentData().remove("wz_death_processed");
@@ -533,7 +536,9 @@ public class WarzonePlayerData {
             UUID killerId = (st != null && st.knockedBy != null) ? st.knockedBy : directKillerId;
             GasZoneManager.tryAutoUnequipGasMask(sp, true);
             clearDowned(sp);
-            TeamManager.onPlayerFinalDeath(sp, killerId);
+            if (TeamManager.onPlayerFinalDeath(sp, killerId)) {
+                event.setCanceled(true);
+            }
             return;
         }
 
@@ -546,7 +551,9 @@ public class WarzonePlayerData {
             UUID killerId = (st != null && st.knockedBy != null) ? st.knockedBy : directKillerId;
             GasZoneManager.tryAutoUnequipGasMask(sp, true);
             clearDowned(sp);
-            TeamManager.onPlayerFinalDeath(sp, killerId);
+            if (TeamManager.onPlayerFinalDeath(sp, killerId)) {
+                event.setCanceled(true);
+            }
         }
     }
 

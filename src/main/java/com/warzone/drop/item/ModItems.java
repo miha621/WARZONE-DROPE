@@ -29,6 +29,9 @@ public class ModItems {
     public static final RegistryObject<Item> DROP_TABLET =
             ITEMS.register("drop_tablet", DropTabletItem::new);
 
+    public static final RegistryObject<Item> TEST_TABLET =
+            ITEMS.register("test_tablet", TestTabletItem::new);
+
     public static final RegistryObject<Item> GAS_MASK =
             ITEMS.register("gas_mask", GasMaskItem::new);
 

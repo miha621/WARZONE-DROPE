@@ -3,6 +3,7 @@ package com.warzone.drop.command;
 import com.warzone.drop.WarzoneDropMod;
 import com.warzone.drop.data.DropManager;
 import com.warzone.drop.data.GasZoneManager;
+import com.warzone.drop.data.GulagManager;
 import com.warzone.drop.data.TeamManager;
 import com.warzone.drop.item.GasMaskItem;
 import com.warzone.drop.item.ModItems;
@@ -44,6 +45,7 @@ public class ModCommands {
                 Commands.literal("warzone-stop")
                         .executes(ctx -> {
                             ServerPlayer sp = ctx.getSource().getPlayerOrException();
+                            GulagManager.forceStopAll(sp.serverLevel());
                             DropManager.stopActiveDrop(sp.serverLevel());
                             GasZoneManager.stopZone(sp.serverLevel());
                             sp.displayClientMessage(Component.literal("§c[WARZONE] §fВысадка, матч и газовая зона остановлены."), true);
@@ -100,6 +102,7 @@ public class ModCommands {
         give(player, new ItemStack(ModItems.ZONE_GENERATOR_ITEM.get()));
         give(player, new ItemStack(ModItems.BUY_STATION_ITEM.get()));
         give(player, new ItemStack(ModItems.DROP_TABLET.get()));
+        give(player, new ItemStack(ModItems.TEST_TABLET.get()));
         give(player, GasMaskItem.createFreshMask());
         give(player, new ItemStack(ModItems.GAS_FILTER.get(), 2));
         give(player, new ItemStack(ModItems.ARMOR_PLATE.get(), 3));

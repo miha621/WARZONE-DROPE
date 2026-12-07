@@ -1,6 +1,7 @@
 package com.warzone.drop.client;
 
 import com.warzone.drop.WarzoneDropMod;
+import com.warzone.drop.data.GulagManager;
 import com.warzone.drop.data.TeamManager;
 import com.warzone.drop.entity.GasMissileEntity;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -89,7 +90,8 @@ public class GasZoneAndPingRenderer {
         boolean hasZone = ClientDropState.zoneActive;
         boolean hasPings = !ClientDropState.ACTIVE_PINGS.isEmpty();
         boolean hasTeamReveal = ClientDropState.teamRevealTicksLeft > 0 && !ClientDropState.TEAM_REVEAL_MARKERS.isEmpty();
-        if (!hasZone && !hasPings && !hasTeamReveal && explodingMissile == null) return;
+        boolean hasGulagFlag = ClientDropState.gulagState == GulagManager.GSTATE_OVERTIME;
+        if (!hasZone && !hasPings && !hasTeamReveal && !hasGulagFlag && explodingMissile == null) return;
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
@@ -209,6 +211,31 @@ public class GasZoneAndPingRenderer {
                     }
                 }
             }
+        }
+
+        // 2.5. ЗОЛОТОЙ 3D-ЛУЧ И КРУГ ЗАХВАТА ФЛАГА В ЦЕНТРЕ ГУЛАГА (ОВЕРТАЙМ!)
+        if (hasGulagFlag) {
+            float fx = (float) ClientDropState.gulagArenaX;
+            float fy = (float) ClientDropState.gulagArenaY;
+            float fz = (float) ClientDropState.gulagArenaZ;
+            float rad = 2.5F;
+            for (int i = 0; i < SEGS; i++) {
+                float x1 = fx + COS_TBL[i] * rad, z1 = fz + SIN_TBL[i] * rad;
+                float x2 = fx + COS_TBL[i + 1] * rad, z2 = fz + SIN_TBL[i + 1] * rad;
+                buf.vertex(m, x1, fy + 0.05F, z1).color(1.0F, 0.84F, 0.20F, 0.65F).endVertex();
+                buf.vertex(m, x2, fy + 0.05F, z2).color(1.0F, 0.84F, 0.20F, 0.65F).endVertex();
+                buf.vertex(m, x2, fy + 1.85F, z2).color(1.0F, 0.55F, 0.14F, 0.06F).endVertex();
+                buf.vertex(m, x1, fy + 1.85F, z1).color(1.0F, 0.55F, 0.14F, 0.06F).endVertex();
+            }
+            float w = 0.28F;
+            buf.vertex(m, fx - w, fy, fz).color(1.0F, 0.88F, 0.22F, 0.85F).endVertex();
+            buf.vertex(m, fx + w, fy, fz).color(1.0F, 0.88F, 0.22F, 0.85F).endVertex();
+            buf.vertex(m, fx + w * 0.5F, fy + 9.0F, fz).color(1.0F, 0.95F, 0.45F, 0.10F).endVertex();
+            buf.vertex(m, fx - w * 0.5F, fy + 9.0F, fz).color(1.0F, 0.95F, 0.45F, 0.10F).endVertex();
+            buf.vertex(m, fx, fy, fz - w).color(1.0F, 0.88F, 0.22F, 0.85F).endVertex();
+            buf.vertex(m, fx, fy, fz + w).color(1.0F, 0.88F, 0.22F, 0.85F).endVertex();
+            buf.vertex(m, fx, fy + 9.0F, fz + w * 0.5F).color(1.0F, 0.95F, 0.45F, 0.10F).endVertex();
+            buf.vertex(m, fx, fy + 9.0F, fz - w * 0.5F).color(1.0F, 0.95F, 0.45F, 0.10F).endVertex();
         }
 
         // 3. ТАКТИЧЕСКИЕ 3D-МЕТКИ (PING)

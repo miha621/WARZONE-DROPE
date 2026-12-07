@@ -302,6 +302,7 @@ public class TeamManager {
 
     public static void startMatch(ServerLevel level, List<ServerPlayer> participants) {
         activeMatchLevel = level;
+        GulagManager.resetForNewMatch();
         MATCH_PARTICIPANTS.clear();
         ELIMINATED_SPECTATORS.clear();
         PLAYER_KILLS.clear();
@@ -337,9 +338,11 @@ public class TeamManager {
                 }
             }
         }
+        if (level != null) GulagManager.forceStopAll(level);
         matchActive = false;
         victoryTriggered = false;
         teamRevealActiveTicks = 0;
+        GulagManager.resetForNewMatch();
         MATCH_PARTICIPANTS.clear();
         ELIMINATED_SPECTATORS.clear();
         initialGroupCount = 0;
@@ -366,7 +369,10 @@ public class TeamManager {
         broadcastTeams(level);
     }
 
-    public static void onPlayerFinalDeath(ServerPlayer dead, UUID killerId) {
+    /**
+     * Возвращает true, если игрок отправлен прямо в ГУЛАГ без экрана смерти (инвентарь сохранён!).
+     */
+    public static boolean onPlayerFinalDeath(ServerPlayer dead, UUID killerId) {
         ServerLevel level = dead.serverLevel();
         activeMatchLevel = level;
         PLAYER_NAMES.put(dead.getUUID(), dead.getGameProfile().getName());
@@ -377,13 +383,13 @@ public class TeamManager {
 
         if (!matchActive || victoryTriggered) {
             broadcastTeams(level);
-            return;
+            return false;
         }
 
         UUID uid = dead.getUUID();
         if (!MATCH_PARTICIPANTS.contains(uid)) {
             broadcastTeams(level);
-            return;
+            return false;
         }
 
         int remaining = Math.max(0, getLives(uid) - 1);
@@ -392,15 +398,57 @@ public class TeamManager {
         if (remaining > 0) {
             dead.displayClientMessage(Component.literal(
                     "§e[ЖИЗНИ] §fОсталось жизней: §a" + remaining + "/" + maxLivesPerPlayer), false);
-        } else {
-            ELIMINATED_SPECTATORS.add(uid);
-            // Сообщение в чат всем игрокам: игрок в гулаге!
-            for (ServerPlayer sp : level.players()) {
-                sp.displayClientMessage(Component.literal(
-                        "§c[ГУЛАГ] §fИгрок §e" + dead.getGameProfile().getName() + " §fв гулаге!"), false);
-            }
+            broadcastTeams(level);
+            checkVictoryCondition(level);
+            return false;
         }
 
+        // Жизни закончились (0): если у игрока ещё есть шанс ГУЛАГа -> плавный перенос в ГУЛАГ с сохранением лута!
+        if (GulagManager.canEnterGulag(dead) && GulagManager.sendPlayerToGulag(dead)) {
+            broadcastTeams(level);
+            return true;
+        }
+
+        // Шанс ГУЛАГа уже использован или ГУЛАГ закрыт -> Наблюдатель за тиммейтом!
+        ELIMINATED_SPECTATORS.add(uid);
+        for (ServerPlayer sp : level.players()) {
+            sp.displayClientMessage(Component.literal(
+                    "§c[ВЫБЫЛ] §fИгрок §e" + dead.getGameProfile().getName() + " §fстал наблюдателем!"), false);
+        }
+        broadcastTeams(level);
+        checkVictoryCondition(level);
+        return false;
+    }
+
+    public static void grantGulagVictoryLife(ServerLevel level, ServerPlayer winner) {
+        UUID uid = winner.getUUID();
+        ELIMINATED_SPECTATORS.remove(uid);
+        PLAYER_LIVES.put(uid, 1);
+        MATCH_PARTICIPANTS.add(uid);
+        broadcastTeams(level);
+    }
+
+    public static void markGulagEliminatedSpectator(ServerLevel level, ServerPlayer loser) {
+        UUID uid = loser.getUUID();
+        ELIMINATED_SPECTATORS.add(uid);
+        PLAYER_LIVES.put(uid, 0);
+
+        loser.setGameMode(GameType.SPECTATOR);
+        ServerPlayer mate = findAliveTeammate(loser);
+        if (mate != null) {
+            loser.teleportTo(mate.serverLevel(), mate.getX(), mate.getY(), mate.getZ(), mate.getYRot(), mate.getXRot());
+            loser.setCamera(mate);
+            loser.displayClientMessage(Component.literal(
+                    "§c[ГУЛАГ ПРОИГРАН] §fВы наблюдаете за §a" + mate.getGameProfile().getName()
+                            + " §fот 1-го лица. Напарник может выкупить вас на Станции покупок!"), false);
+        } else {
+            loser.displayClientMessage(Component.literal("§c[ГУЛАГ ПРОИГРАН] §7Вы перешли в режим наблюдателя!"), false);
+        }
+
+        for (ServerPlayer sp : level.players()) {
+            sp.displayClientMessage(Component.literal(
+                    "§c[ГУЛАГ] §fИгрок §e" + loser.getGameProfile().getName() + " §fпроиграл ГУЛАГ и стал наблюдателем!"), false);
+        }
         broadcastTeams(level);
         checkVictoryCondition(level);
     }
