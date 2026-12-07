@@ -2,6 +2,7 @@ package com.warzone.drop.client;
 
 import com.warzone.drop.WarzoneDropMod;
 import com.warzone.drop.client.syringe.SelfReviveModel;
+import com.warzone.drop.client.tablet.DropTabletModel;
 import com.warzone.drop.entity.ModEntities;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.resources.ResourceLocation;
@@ -16,6 +17,8 @@ public class ClientModSetup {
             new ResourceLocation(WarzoneDropMod.MOD_ID, "gas_mask"), "main");
     public static final ModelLayerLocation SELF_REVIVE_LAYER = new ModelLayerLocation(
             new ResourceLocation(WarzoneDropMod.MOD_ID, "self_revive_syringe"), "main");
+    public static final ModelLayerLocation DROP_TABLET_LAYER = new ModelLayerLocation(
+            new ResourceLocation(WarzoneDropMod.MOD_ID, "drop_tablet_3d"), "main");
 
     @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
@@ -30,5 +33,6 @@ public class ClientModSetup {
     public static void registerLayers(EntityRenderersEvent.RegisterLayerDefinitions event) {
         event.registerLayerDefinition(GAS_MASK_LAYER, GasMaskModel::createLayer);
         event.registerLayerDefinition(SELF_REVIVE_LAYER, SelfReviveModel::createLayer);
+        event.registerLayerDefinition(DROP_TABLET_LAYER, DropTabletModel::createLayer);
     }
 }

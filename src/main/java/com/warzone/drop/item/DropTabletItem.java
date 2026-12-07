@@ -1,7 +1,9 @@
 package com.warzone.drop.item;
 
 import com.warzone.drop.client.ClientDropHelper;
+import com.warzone.drop.client.tablet.DropTabletItemRenderer;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
@@ -12,10 +14,12 @@ import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.extensions.common.IClientItemExtensions;
 import net.minecraftforge.fml.DistExecutor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 public class DropTabletItem extends Item {
     public DropTabletItem() {
@@ -35,7 +39,22 @@ public class DropTabletItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level,
                                 List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.literal("[ПКМ] Открыть план полёта C-130 (Warzone)").withStyle(ChatFormatting.GREEN));
-        tooltip.add(Component.literal("Настройка траектории, скорости, высоты и запуск катсцены").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.literal("3D Тактический планшет высадки (Warzone)").withStyle(ChatFormatting.GREEN));
+        tooltip.add(Component.literal("[ПКМ] Открыть детальную карту, план полёта C-130 и настройки").withStyle(ChatFormatting.GRAY));
+    }
+
+    @Override
+    public void initializeClient(Consumer<IClientItemExtensions> consumer) {
+        consumer.accept(new IClientItemExtensions() {
+            private DropTabletItemRenderer renderer;
+
+            @Override
+            public BlockEntityWithoutLevelRenderer getCustomRenderer() {
+                if (this.renderer == null) {
+                    this.renderer = new DropTabletItemRenderer();
+                }
+                return this.renderer;
+            }
+        });
     }
 }

@@ -13,9 +13,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
 /**
- * Вкладка «Газовая зона» (v2.9.0):
- * - Индивидуальный таймер сужения для КАЖДОЙ фазы (переключатель < Фаза N > + ввод секунд)!
- * - Настройки радиуса, стоп-радиуса, числа фаз (1..30), ожидания и урона без ограничений.
+ * Генератор газовой зоны (Warzone v2.9.4):
+ * - Детализированная 160x160 спутниково-топографическая карта местности с 3D-рельефом, водой,
+ *   изолиниями, секторной сеткой A1-D4, зумом (+/- и колёсико) и кликом для точного выбора центра зоны!
+ * - Индивидуальный таймер сужения для каждой фазы (< Ф1..Ф30 >) и стоп-радиус!
  */
 public class ZoneControlScreen extends Screen {
     private final BlockPos origin;
@@ -27,9 +28,10 @@ public class ZoneControlScreen extends Screen {
     private final int[] stageShrinkSecs = new int[GasZoneManager.MAX_STAGES];
     private int selectedPhase = 1;
     private float baseDmg;
+    private double mapViewRadius;
 
     private int panelLeft, panelTop, panelW, panelH;
-    private int mapX, mapY, mapSize = 146;
+    private int mapX, mapY, mapSize = 152;
     private EditBox cxBox, czBox, radiusBox, finalRadiusBox, stagesBox, waitBox, phaseShrinkBox, dmgBox;
 
     public ZoneControlScreen(BlockPos origin) {
@@ -45,42 +47,60 @@ public class ZoneControlScreen extends Screen {
             this.stageShrinkSecs[i] = GasZoneManager.getStageShrinkSeconds(i);
         }
         this.baseDmg = GasZoneManager.cfgBaseDamage;
+        this.mapViewRadius = Math.max(80.0, this.startRadius * 1.25);
     }
 
     @Override
     protected void init() {
         super.init();
-        panelW = Math.min(466, this.width - 10);
-        panelH = Math.min(272, this.height - 10);
+        panelW = Math.min(472, this.width - 10);
+        panelH = Math.min(276, this.height - 10);
         panelLeft = (this.width - panelW) / 2;
         panelTop = (this.height - panelH) / 2;
 
         mapX = panelLeft + 12;
         mapY = panelTop + 30;
 
+        rebuildMap();
+
         int rx = mapX + mapSize + 12;
         int rw = panelLeft + panelW - 12 - rx;
         int halfW = (rw - 4) / 2;
         int fieldW = 70;
 
-        this.cxBox = makeBox(mapX + 18, mapY + mapSize + 6, 51, String.valueOf((int) centerX));
-        this.czBox = makeBox(mapX + 91, mapY + mapSize + 6, 51, String.valueOf((int) centerZ));
+        this.cxBox = makeBox(mapX + 14, mapY + mapSize + 5, 44, String.valueOf((int) centerX));
+        this.czBox = makeBox(mapX + 70, mapY + mapSize + 5, 44, String.valueOf((int) centerZ));
+
+        // Кнопки масштабирования спутниковой карты (+ / -)
+        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> adjustZoom(0.75))
+                .bounds(mapX + mapSize - 34, mapY + mapSize + 5, 16, 16).build());
+        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> adjustZoom(1.35))
+                .bounds(mapX + mapSize - 16, mapY + mapSize + 5, 16, 16).build());
 
         this.addRenderableWidget(Button.builder(Component.literal("Центр = моя позиция"), b -> {
             centerX = origin.getX(); centerZ = origin.getZ();
             cxBox.setValue(String.valueOf((int) centerX));
             czBox.setValue(String.valueOf((int) centerZ));
-        }).bounds(mapX, mapY + mapSize + 28, mapSize, 17).build());
+            rebuildMap();
+        }).bounds(mapX, mapY + mapSize + 25, mapSize, 17).build());
 
         this.addRenderableWidget(Button.builder(Component.literal("§e✈ Высадка"), b ->
                 Minecraft.getInstance().setScreen(new FlightControlScreen(origin)))
-                .bounds(mapX, mapY + mapSize + 50, mapSize / 2 - 2, 17).build());
+                .bounds(mapX, mapY + mapSize + 46, mapSize / 2 - 2, 17).build());
         this.addRenderableWidget(Button.builder(Component.literal("§b★ Команды"), b ->
                 Minecraft.getInstance().setScreen(new TeamControlScreen(origin)))
-                .bounds(mapX + mapSize / 2 + 2, mapY + mapSize + 50, mapSize / 2 - 2, 17).build());
+                .bounds(mapX + mapSize / 2 + 2, mapY + mapSize + 46, mapSize / 2 - 2, 17).build());
 
         // Правая колонка параметров
         this.radiusBox      = makeBox(rx + rw - fieldW, panelTop + 26, fieldW, String.valueOf((int) startRadius));
+        this.radiusBox.setResponder(s -> {
+            float r = (float) parseD(s, startRadius);
+            if (r >= 20.0F && Math.abs(r - startRadius) > 1.0F) {
+                startRadius = r;
+                mapViewRadius = Math.max(80.0, startRadius * 1.25);
+                rebuildMap();
+            }
+        });
         this.finalRadiusBox = makeBox(rx + rw - fieldW, panelTop + 45, fieldW, String.valueOf((int) finalRadius));
         this.stagesBox      = makeBox(rx + rw - fieldW, panelTop + 64, fieldW, String.valueOf(totalStages));
         this.stagesBox.setResponder(s -> {
@@ -92,7 +112,7 @@ public class ZoneControlScreen extends Screen {
         });
         this.waitBox        = makeBox(rx + rw - fieldW, panelTop + 83, fieldW, String.valueOf(waitSec));
 
-        // ИНДИВИДУАЛЬНЫЙ ТАЙМЕР СУЖЕНИЯ ДЛЯ КАЖДОЙ ФАЗЫ: [<] [ФN] [>] [EditBox сек]
+        // Индивидуальный таймер сужения для каждой фазы
         int shrinkRowY = panelTop + 102;
         int boxW = 46;
         int boxX = rx + rw - boxW;
@@ -107,9 +127,7 @@ public class ZoneControlScreen extends Screen {
         this.phaseShrinkBox = makeBox(boxX, shrinkRowY, boxW, String.valueOf(stageShrinkSecs[selectedPhase - 1]));
         this.phaseShrinkBox.setResponder(s -> {
             int val = parseI(s, -1);
-            if (val >= 1) {
-                stageShrinkSecs[selectedPhase - 1] = val;
-            }
+            if (val >= 1) stageShrinkSecs[selectedPhase - 1] = val;
         });
 
         this.dmgBox = makeBox(rx + rw - fieldW, panelTop + 132, fieldW, String.valueOf(baseDmg));
@@ -130,6 +148,18 @@ public class ZoneControlScreen extends Screen {
         }).bounds(rx, panelTop + 224, halfW, 18).build());
         this.addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> this.onClose())
                 .bounds(rx + halfW + 4, panelTop + 224, halfW, 18).build());
+    }
+
+    private void rebuildMap() {
+        TacticalMapRenderer.rebuildTerrain(origin.getX(), origin.getZ(), mapViewRadius);
+    }
+
+    private void adjustZoom(double factor) {
+        double next = Mth.clamp(mapViewRadius * factor, 40.0, 4000.0);
+        if (Math.abs(next - mapViewRadius) > 1.0) {
+            mapViewRadius = next;
+            rebuildMap();
+        }
     }
 
     private void switchSelectedPhase(int delta) {
@@ -176,12 +206,19 @@ public class ZoneControlScreen extends Screen {
     }
 
     @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (mouseX >= mapX && mouseX <= mapX + mapSize && mouseY >= mapY && mouseY <= mapY + mapSize) {
+            adjustZoom(delta > 0 ? 0.82 : 1.22);
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, delta);
+    }
+
+    @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0 && mouseX >= mapX && mouseX <= mapX + mapSize && mouseY >= mapY && mouseY <= mapY + mapSize) {
-            float curR = Math.max(50.0F, (float) parseD(radiusBox.getValue(), startRadius));
-            double span = curR * 2.5;
-            centerX = Math.round(origin.getX() + ((mouseX - mapX) / mapSize - 0.5) * span);
-            centerZ = Math.round(origin.getZ() + ((mouseY - mapY) / mapSize - 0.5) * span);
+            centerX = Math.round(TacticalMapRenderer.pxToWorld(mouseX, origin.getX(), mapViewRadius, mapX, mapSize));
+            centerZ = Math.round(TacticalMapRenderer.pxToWorld(mouseY, origin.getZ(), mapViewRadius, mapY, mapSize));
             cxBox.setValue(String.valueOf((int) centerX));
             czBox.setValue(String.valueOf((int) centerZ));
             return true;
@@ -195,29 +232,51 @@ public class ZoneControlScreen extends Screen {
         g.fill(panelLeft, panelTop, panelLeft + panelW, panelTop + panelH, 0xEE0B140E);
         g.renderOutline(panelLeft, panelTop, panelW, panelH, 0xFF38E868);
         g.fill(panelLeft + 1, panelTop + 1, panelLeft + panelW - 1, panelTop + 22, 0xFF142818);
-        g.drawCenteredString(this.font, "§a☢ ГЕНЕРАТОР ГАЗОВОЙ ЗОНЫ (ТАЙМЕР НА КАЖДУЮ ФАЗУ)", panelLeft + panelW / 2, panelTop + 7, 0xFFFFFF);
+        g.drawCenteredString(this.font, "§a☢ ГЕНЕРАТОР ГАЗОВОЙ ЗОНЫ — СПУТНИКОВАЯ КАРТА", panelLeft + panelW / 2, panelTop + 7, 0xFFFFFF);
 
-        g.fill(mapX, mapY, mapX + mapSize, mapY + mapSize, 0xFF0E1E12);
-        g.renderOutline(mapX, mapY, mapSize, mapSize, 0xFF38A854);
+        // 1. Детализированная 160x160 спутниково-топографическая карта местности!
+        TacticalMapRenderer.renderMapBaseAndOverlays(
+                g, this.font, mapX, mapY, mapSize,
+                origin.getX(), origin.getZ(), mapViewRadius,
+                mouseX, mouseY, 0xFF38E868
+        );
 
+        // 2. Кольца фаз газовой зоны и финальный стоп-радиус прямо поверх реального рельефа!
         int previewStages = Mth.clamp(parseI(stagesBox.getValue(), totalStages), 1, GasZoneManager.MAX_STAGES);
         float curStartR = Math.max(5.0F, (float) parseD(radiusBox.getValue(), startRadius));
         float curFinalR = Mth.clamp((float) parseD(finalRadiusBox.getValue(), finalRadius), 0.0F, curStartR);
-        int cxPx = mapX + mapSize / 2, cyPx = mapY + mapSize / 2;
-        int maxPx = (int) (mapSize * 0.44F);
+        double curCx = parseD(cxBox.getValue(), centerX);
+        double curCz = parseD(czBox.getValue(), centerZ);
 
-        drawCircleDots(g, cxPx, cyPx, maxPx, 0xFF38F068);
+        int zCxPx = TacticalMapRenderer.worldToPx(curCx, origin.getX(), mapViewRadius, mapX, mapSize);
+        int zCzPx = TacticalMapRenderer.worldToPx(curCz, origin.getZ(), mapViewRadius, mapY, mapSize);
+        float startRadPx = (float) ((curStartR / (mapViewRadius * 2.0)) * mapSize);
+
+        // Стартовое кольцо газа (яркий зелёный, толщина 2)
+        if (startRadPx >= 2.0F && startRadPx <= mapSize * 1.6F) {
+            TacticalMapRenderer.drawCircle(g, zCxPx, zCzPx, startRadPx, mapX, mapY, mapSize, 0xFF38F56A, false, 2);
+        }
+
+        // Промежуточные фазы (жёлтые пунктирные) и финальный стоп-радиус (яркий голубой!)
         int drawStages = Math.min(previewStages, 10);
         for (int s = 1; s <= drawStages; s++) {
             float radVal = Mth.lerp((float) s / drawStages, curStartR, curFinalR);
-            int radPx = Math.max(2, (int) ((radVal / curStartR) * maxPx));
-            int col = (s == drawStages) ? 0xFF38D8FF : 0xAAEAD842;
-            drawCircleDots(g, cxPx, cyPx, radPx, col);
+            float radPx = (float) ((radVal / (mapViewRadius * 2.0)) * mapSize);
+            if (radPx < 2.0F || radPx > mapSize * 1.6F) continue;
+            boolean isFinal = (s == drawStages);
+            int col = isFinal ? 0xFF38E0FF : 0xBBEAD842;
+            TacticalMapRenderer.drawCircle(g, zCxPx, zCzPx, radPx, mapX, mapY, mapSize, col, !isFinal, isFinal ? 2 : 1);
         }
-        g.fill(cxPx - 2, cyPx - 2, cxPx + 3, cyPx + 3, 0xFFFFFFFF);
 
-        g.drawString(this.font, "§7X:", mapX + 4, mapY + mapSize + 10, 0xFFFFFF);
-        g.drawString(this.font, "§7Z:", mapX + 77, mapY + mapSize + 10, 0xFFFFFF);
+        // Прицельный крестик центра зоны (точка взрыва баллистической ракеты!)
+        if (TacticalMapRenderer.isInside(zCxPx, zCzPx, mapX, mapY, mapSize)) {
+            g.fill(zCxPx - 4, zCzPx, zCxPx + 5, zCzPx + 1, 0xFFFF4A42);
+            g.fill(zCxPx, zCzPx - 4, zCxPx + 1, zCzPx + 5, 0xFFFF4A42);
+            g.fill(zCxPx - 1, zCzPx - 1, zCxPx + 2, zCzPx + 2, 0xFFFFFFFF);
+        }
+
+        g.drawString(this.font, "§7X:", mapX + 2, mapY + mapSize + 9, 0xFFFFFF);
+        g.drawString(this.font, "§7Z:", mapX + 60, mapY + mapSize + 9, 0xFFFFFF);
 
         int rx = mapX + mapSize + 12;
         int rw = panelLeft + panelW - 12 - rx;
@@ -227,11 +286,9 @@ public class ZoneControlScreen extends Screen {
         g.drawString(this.font, "§fОжидание (сек):", rx, panelTop + 87, 0xFFFFFF);
         g.drawString(this.font, "§eСужение (сек):", rx, panelTop + 106, 0xFFFFFF);
 
-        // Индикатор выбранной фазы между кнопками < и >
         int phaseCenterX = rx + rw - 46 - 18 - 14;
         g.drawCenteredString(this.font, "§eФ" + selectedPhase, phaseCenterX, panelTop + 106, 0xFFFFFF);
 
-        // Краткая сводка таймеров всех фаз
         StringBuilder ts = new StringBuilder("§7Фазы: ");
         int showCount = Math.min(previewStages, 5);
         for (int i = 0; i < showCount; i++) {
@@ -252,16 +309,6 @@ public class ZoneControlScreen extends Screen {
         g.drawString(this.font, sb.toString(), rx, panelTop + 156, 0xFFFFFF);
 
         super.render(g, mouseX, mouseY, partialTick);
-    }
-
-    private void drawCircleDots(GuiGraphics g, int cx, int cy, int r, int col) {
-        int pts = Math.max(24, r * 2);
-        for (int i = 0; i < pts; i++) {
-            double a = 2.0 * Math.PI * i / pts;
-            int x = cx + (int) Math.round(Math.cos(a) * r);
-            int y = cy + (int) Math.round(Math.sin(a) * r);
-            if (x >= mapX && x < mapX + mapSize && y >= mapY && y < mapY + mapSize) g.fill(x, y, x + 1, y + 1, col);
-        }
     }
 
     @Override
