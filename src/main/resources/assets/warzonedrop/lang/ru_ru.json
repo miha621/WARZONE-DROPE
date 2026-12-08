@@ -56,5 +56,9 @@
   "item.warzonedrop.ghost_helmet": "Маска «Гоуст»",
   "item.warzonedrop.ghost_chestplate": "Куртка и разгрузка «Гоуст»",
   "item.warzonedrop.ghost_leggings": "Штаны «Гоуст»",
-  "item.warzonedrop.ghost_boots": "Ботинки «Гоуст»"
+  "item.warzonedrop.ghost_boots": "Ботинки «Гоуст»",
+  "item.warzonedrop.zik_helmet": "Шлем «Зик»",
+  "item.warzonedrop.zik_chestplate": "Бронежилет «Зик»",
+  "item.warzonedrop.zik_leggings": "Штаны «Зик»",
+  "item.warzonedrop.zik_boots": "Ботинки «Зик»"
 }

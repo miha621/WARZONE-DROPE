@@ -56,5 +56,9 @@
   "item.warzonedrop.ghost_helmet": "Ghost Skull Mask & Headset",
   "item.warzonedrop.ghost_chestplate": "Ghost Fleece & Chest Rig",
   "item.warzonedrop.ghost_leggings": "Ghost Multicam Pants",
-  "item.warzonedrop.ghost_boots": "Ghost Tactical Boots"
+  "item.warzonedrop.ghost_boots": "Ghost Tactical Boots",
+  "item.warzonedrop.zik_helmet": "Zik Defender Helmet",
+  "item.warzonedrop.zik_chestplate": "Zik Defender Vest",
+  "item.warzonedrop.zik_leggings": "Zik Defender Pants",
+  "item.warzonedrop.zik_boots": "Zik Defender Boots"
 }
