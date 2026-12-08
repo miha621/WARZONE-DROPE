@@ -44,7 +44,7 @@ public class TacticalArmorItem extends ArmorItem {
         } else {
             tooltip.add(Component.literal("Комплект оперативника «Никто» (Spetsnaz / MP-0)").withStyle(ChatFormatting.DARK_RED));
         }
-        tooltip.add(Component.literal("Класс защиты: Exo Heavy (24 брони, Твёрдость 14, Стойкость 60%)").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.literal("Характеристики Exo Heavy: 27 брони, Твёрдость 16, Стойкость 40%").withStyle(ChatFormatting.GRAY));
     }
 
     @Override
@@ -54,7 +54,7 @@ public class TacticalArmorItem extends ArmorItem {
             public @NotNull HumanoidModel<?> getHumanoidArmorModel(
                     LivingEntity livingEntity, ItemStack itemStack,
                     EquipmentSlot equipmentSlot, HumanoidModel<?> original) {
-                return ClientArmorHelper.getArmorModel(isGhost, equipmentSlot);
+                return ClientArmorHelper.getArmorModel(isGhost, livingEntity, equipmentSlot, original);
             }
         });
     }
