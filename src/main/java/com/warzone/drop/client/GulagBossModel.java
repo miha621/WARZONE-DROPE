@@ -49,10 +49,7 @@ public class GulagBossModel extends EntityModel<GulagBossEntity> {
         head.addOrReplaceChild("velikan_mask",
                 CubeListBuilder.create().texOffs(32, 0).addBox(-4.0F, -7.85F, -4.65F, 8, 8, 1, new CubeDeformation(0.14F)),
                 PartPose.ZERO);
-        // Насупленный наклонный налобный козырёк маски (придаёт злой, угрожающий взгляд!)
-        head.addOrReplaceChild("mask_brow",
-                CubeListBuilder.create().texOffs(52, 0).addBox(-4.0F, -1.0F, -0.5F, 8, 2, 1, new CubeDeformation(-0.10F)),
-                PartPose.offsetAndRotation(0.0F, -6.55F, -4.75F, 0.22F, 0.0F, 0.0F));
+
         // Боковые скошенные бронекрылья маски по скулам
         head.addOrReplaceChild("mask_cheek_l",
                 CubeListBuilder.create().texOffs(72, 0).addBox(0.0F, -3.0F, -1.0F, 1, 6, 2, new CubeDeformation(-0.18F)),

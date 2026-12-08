@@ -49,6 +49,12 @@ public class ModCreativeTabs {
                         output.accept(ModItems.GHOST_CHESTPLATE.get());
                         output.accept(ModItems.GHOST_LEGGINGS.get());
                         output.accept(ModItems.GHOST_BOOTS.get());
+
+                        // Комплект 3D-брони «Зик» (Солдат-защитник)
+                        output.accept(ModItems.ZIK_HELMET.get());
+                        output.accept(ModItems.ZIK_CHESTPLATE.get());
+                        output.accept(ModItems.ZIK_LEGGINGS.get());
+                        output.accept(ModItems.ZIK_BOOTS.get());
                     })
                     .build());
 

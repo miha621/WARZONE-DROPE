@@ -13,7 +13,8 @@ public enum ModArmorMaterials implements ArmorMaterial {
     // Точные показатели костюма Exo Heavy из survival_instinct-1.0.2-forge-1.20.1.jar:
     // Прочность x43 (473 / 688 / 645 / 559), Защита 4+8+10+5 = 27, Зачаров. 16, Твёрдость 4.0, Стойкость 0.10!
     NIKTO("nikto", 43, new int[]{4, 8, 10, 5}, 16, SoundEvents.ARMOR_EQUIP_NETHERITE, 4.0F, 0.10F),
-    GHOST("ghost", 43, new int[]{4, 8, 10, 5}, 16, SoundEvents.ARMOR_EQUIP_NETHERITE, 4.0F, 0.10F);
+    GHOST("ghost", 43, new int[]{4, 8, 10, 5}, 16, SoundEvents.ARMOR_EQUIP_NETHERITE, 4.0F, 0.10F),
+    ZIK("zik",     43, new int[]{4, 8, 10, 5}, 16, SoundEvents.ARMOR_EQUIP_NETHERITE, 4.0F, 0.10F);
 
     private static final int[] BASE_DURABILITY = new int[]{13, 15, 16, 11};
 

@@ -30,10 +30,10 @@ public class GulagBossEntity extends Monster {
 
     public static AttributeSupplier.Builder createAttributes() {
         return Monster.createMonsterAttributes()
-                .add(Attributes.MAX_HEALTH, 65.0D)
+                .add(Attributes.MAX_HEALTH, 120.0D)
                 .add(Attributes.MOVEMENT_SPEED, 0.295D)
                 .add(Attributes.ATTACK_DAMAGE, 5.0D)
-                .add(Attributes.ARMOR, 4.0D)
+                .add(Attributes.ARMOR, 6.0D)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 0.45D)
                 .add(Attributes.FOLLOW_RANGE, 42.0D);
     }

@@ -22,27 +22,33 @@ import java.util.List;
 import java.util.function.Consumer;
 
 public class TacticalArmorItem extends ArmorItem {
-    private final boolean isGhost;
+    public static final int STYLE_NIKTO = 0;
+    public static final int STYLE_GHOST = 1;
+    public static final int STYLE_ZIK   = 2;
 
-    public TacticalArmorItem(ArmorMaterial material, Type type, boolean isGhost) {
+    private final int style;
+
+    public TacticalArmorItem(ArmorMaterial material, Type type, int style) {
         super(material, type, new Properties().stacksTo(1).rarity(Rarity.EPIC));
-        this.isGhost = isGhost;
+        this.style = style;
     }
 
     @Override
     public String getArmorTexture(ItemStack stack, Entity entity, EquipmentSlot slot, String type) {
-        return WarzoneDropMod.MOD_ID + (isGhost
-                ? ":textures/models/armor/ghost_armor.png"
-                : ":textures/models/armor/nikto_armor.png");
+        return switch (style) {
+            case STYLE_GHOST -> WarzoneDropMod.MOD_ID + ":textures/models/armor/ghost_armor.png";
+            case STYLE_ZIK   -> WarzoneDropMod.MOD_ID + ":textures/models/armor/zik_armor.png";
+            default          -> WarzoneDropMod.MOD_ID + ":textures/models/armor/nikto_armor.png";
+        };
     }
 
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level,
                                 List<Component> tooltip, TooltipFlag flag) {
-        if (isGhost) {
-            tooltip.add(Component.literal("Комплект оперативника «Гоуст» (Task Force 141)").withStyle(ChatFormatting.AQUA));
-        } else {
-            tooltip.add(Component.literal("Комплект оперативника «Никто» (Spetsnaz / MP-0)").withStyle(ChatFormatting.DARK_RED));
+        switch (style) {
+            case STYLE_GHOST -> tooltip.add(Component.literal("Комплект оперативника «Гоуст» (Task Force 141)").withStyle(ChatFormatting.AQUA));
+            case STYLE_ZIK   -> tooltip.add(Component.literal("Комплект бойца «Зик» (Солдат-защитник)").withStyle(ChatFormatting.GOLD));
+            default          -> tooltip.add(Component.literal("Комплект оперативника «Никто» (Spetsnaz / MP-0)").withStyle(ChatFormatting.DARK_RED));
         }
         tooltip.add(Component.literal("Характеристики Exo Heavy: 27 брони, Твёрдость 16, Стойкость 40%").withStyle(ChatFormatting.GRAY));
     }
@@ -54,7 +60,7 @@ public class TacticalArmorItem extends ArmorItem {
             public @NotNull HumanoidModel<?> getHumanoidArmorModel(
                     LivingEntity livingEntity, ItemStack itemStack,
                     EquipmentSlot equipmentSlot, HumanoidModel<?> original) {
-                return ClientArmorHelper.getArmorModel(isGhost, livingEntity, equipmentSlot, original);
+                return ClientArmorHelper.getArmorModel(style, livingEntity, equipmentSlot, original);
             }
         });
     }

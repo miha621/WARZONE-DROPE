@@ -58,25 +58,35 @@ public class ModItems {
     public static final RegistryObject<Item> WARZONE_CASH =
             ITEMS.register("warzone_cash", WarzoneCashItem::new);
 
-    // Комплект 3D-брони «Никто» (Фото 2)
+    // Комплект 3D-брони «Никто»
     public static final RegistryObject<Item> NIKTO_HELMET =
-            ITEMS.register("nikto_helmet", () -> new TacticalArmorItem(ModArmorMaterials.NIKTO, ArmorItem.Type.HELMET, false));
+            ITEMS.register("nikto_helmet", () -> new TacticalArmorItem(ModArmorMaterials.NIKTO, ArmorItem.Type.HELMET, TacticalArmorItem.STYLE_NIKTO));
     public static final RegistryObject<Item> NIKTO_CHESTPLATE =
-            ITEMS.register("nikto_chestplate", () -> new TacticalArmorItem(ModArmorMaterials.NIKTO, ArmorItem.Type.CHESTPLATE, false));
+            ITEMS.register("nikto_chestplate", () -> new TacticalArmorItem(ModArmorMaterials.NIKTO, ArmorItem.Type.CHESTPLATE, TacticalArmorItem.STYLE_NIKTO));
     public static final RegistryObject<Item> NIKTO_LEGGINGS =
-            ITEMS.register("nikto_leggings", () -> new TacticalArmorItem(ModArmorMaterials.NIKTO, ArmorItem.Type.LEGGINGS, false));
+            ITEMS.register("nikto_leggings", () -> new TacticalArmorItem(ModArmorMaterials.NIKTO, ArmorItem.Type.LEGGINGS, TacticalArmorItem.STYLE_NIKTO));
     public static final RegistryObject<Item> NIKTO_BOOTS =
-            ITEMS.register("nikto_boots", () -> new TacticalArmorItem(ModArmorMaterials.NIKTO, ArmorItem.Type.BOOTS, false));
+            ITEMS.register("nikto_boots", () -> new TacticalArmorItem(ModArmorMaterials.NIKTO, ArmorItem.Type.BOOTS, TacticalArmorItem.STYLE_NIKTO));
 
-    // Комплект 3D-брони «Гоуст» (Фото 3)
+    // Комплект 3D-брони «Гоуст»
     public static final RegistryObject<Item> GHOST_HELMET =
-            ITEMS.register("ghost_helmet", () -> new TacticalArmorItem(ModArmorMaterials.GHOST, ArmorItem.Type.HELMET, true));
+            ITEMS.register("ghost_helmet", () -> new TacticalArmorItem(ModArmorMaterials.GHOST, ArmorItem.Type.HELMET, TacticalArmorItem.STYLE_GHOST));
     public static final RegistryObject<Item> GHOST_CHESTPLATE =
-            ITEMS.register("ghost_chestplate", () -> new TacticalArmorItem(ModArmorMaterials.GHOST, ArmorItem.Type.CHESTPLATE, true));
+            ITEMS.register("ghost_chestplate", () -> new TacticalArmorItem(ModArmorMaterials.GHOST, ArmorItem.Type.CHESTPLATE, TacticalArmorItem.STYLE_GHOST));
     public static final RegistryObject<Item> GHOST_LEGGINGS =
-            ITEMS.register("ghost_leggings", () -> new TacticalArmorItem(ModArmorMaterials.GHOST, ArmorItem.Type.LEGGINGS, true));
+            ITEMS.register("ghost_leggings", () -> new TacticalArmorItem(ModArmorMaterials.GHOST, ArmorItem.Type.LEGGINGS, TacticalArmorItem.STYLE_GHOST));
     public static final RegistryObject<Item> GHOST_BOOTS =
-            ITEMS.register("ghost_boots", () -> new TacticalArmorItem(ModArmorMaterials.GHOST, ArmorItem.Type.BOOTS, true));
+            ITEMS.register("ghost_boots", () -> new TacticalArmorItem(ModArmorMaterials.GHOST, ArmorItem.Type.BOOTS, TacticalArmorItem.STYLE_GHOST));
+
+    // Комплект 3D-брони «Зик» (Солдат-защитник)
+    public static final RegistryObject<Item> ZIK_HELMET =
+            ITEMS.register("zik_helmet", () -> new TacticalArmorItem(ModArmorMaterials.ZIK, ArmorItem.Type.HELMET, TacticalArmorItem.STYLE_ZIK));
+    public static final RegistryObject<Item> ZIK_CHESTPLATE =
+            ITEMS.register("zik_chestplate", () -> new TacticalArmorItem(ModArmorMaterials.ZIK, ArmorItem.Type.CHESTPLATE, TacticalArmorItem.STYLE_ZIK));
+    public static final RegistryObject<Item> ZIK_LEGGINGS =
+            ITEMS.register("zik_leggings", () -> new TacticalArmorItem(ModArmorMaterials.ZIK, ArmorItem.Type.LEGGINGS, TacticalArmorItem.STYLE_ZIK));
+    public static final RegistryObject<Item> ZIK_BOOTS =
+            ITEMS.register("zik_boots", () -> new TacticalArmorItem(ModArmorMaterials.ZIK, ArmorItem.Type.BOOTS, TacticalArmorItem.STYLE_ZIK));
 
     public static void register(IEventBus bus) {
         ITEMS.register(bus);

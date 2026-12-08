@@ -1,6 +1,7 @@
 package com.warzone.drop.client.armor;
 
 import com.warzone.drop.client.ClientModSetup;
+import com.warzone.drop.item.TacticalArmorItem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
@@ -14,18 +15,31 @@ import java.util.Map;
 
 /**
  * Изолированный клиентский хелпер 3D-брони (по архитектуре ExoHeavyBlackItem из Survival Instinct):
- * - Для каждого слота (HEAD / CHEST / LEGS / FEET) создаётся и кэшируется отдельный HumanoidModel,
- *   привязанный строго к нужным ModelPart (ботинки используют отдельные left_shoe / right_shoe!).
+ * - Для каждого комплекта («Никто», «Гоуст», «Зик») и каждого слота (HEAD / CHEST / LEGS / FEET)
+ *   кэшируется отдельный HumanoidModel с раздельными waist, left_shoe и right_shoe.
  */
 public class ClientArmorHelper {
     private static final Map<EquipmentSlot, HumanoidModel<LivingEntity>> NIKTO_SLOTS = new EnumMap<>(EquipmentSlot.class);
     private static final Map<EquipmentSlot, HumanoidModel<LivingEntity>> GHOST_SLOTS = new EnumMap<>(EquipmentSlot.class);
+    private static final Map<EquipmentSlot, HumanoidModel<LivingEntity>> ZIK_SLOTS   = new EnumMap<>(EquipmentSlot.class);
 
-    public static HumanoidModel<?> getArmorModel(boolean isGhost, LivingEntity living,
+    public static HumanoidModel<?> getArmorModel(int style, LivingEntity living,
                                                  EquipmentSlot slot, HumanoidModel<?> original) {
-        Map<EquipmentSlot, HumanoidModel<LivingEntity>> cache = isGhost ? GHOST_SLOTS : NIKTO_SLOTS;
+        Map<EquipmentSlot, HumanoidModel<LivingEntity>> cache;
+        ModelLayerLocation layer;
+        if (style == TacticalArmorItem.STYLE_GHOST) {
+            cache = GHOST_SLOTS;
+            layer = ClientModSetup.GHOST_ARMOR_LAYER;
+        } else if (style == TacticalArmorItem.STYLE_ZIK) {
+            cache = ZIK_SLOTS;
+            layer = ClientModSetup.ZIK_ARMOR_LAYER;
+        } else {
+            cache = NIKTO_SLOTS;
+            layer = ClientModSetup.NIKTO_ARMOR_LAYER;
+        }
+
         if (cache.isEmpty()) {
-            buildSlotModels(isGhost ? ClientModSetup.GHOST_ARMOR_LAYER : ClientModSetup.NIKTO_ARMOR_LAYER, cache);
+            buildSlotModels(layer, cache);
         }
         HumanoidModel<LivingEntity> model = cache.getOrDefault(slot, cache.get(EquipmentSlot.CHEST));
         model.crouching = living.isShiftKeyDown();
