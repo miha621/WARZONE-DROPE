@@ -607,6 +607,7 @@ public class TeamManager {
                 teamRevealEnabled, teamRevealIntervalSeconds,
                 GulagManager.isArenaBuiltOnMap(), GulagManager.getArenaMapX(), GulagManager.getArenaMapY(), GulagManager.getArenaMapZ(),
                 GulagManager.gulagEnabled, GulagManager.isUsingCustomCoords(), GulagManager.isUsingCustomBuilding(), GulagManager.isAutoSurfaceY(),
+                GulagManager.getBossMaxHealth(), GulagManager.isBossInfiniteHealth(),
                 PLAYER_TEAMS, PLAYER_NAMES, PLAYER_LIVES, PLAYER_KILLS, ELIMINATED_SPECTATORS
         );
         for (ServerPlayer sp : level.players()) {

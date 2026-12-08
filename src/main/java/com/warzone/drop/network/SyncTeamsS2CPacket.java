@@ -22,6 +22,8 @@ public class SyncTeamsS2CPacket {
     private final boolean gulagMapBuilt;
     private final int gulagMapX, gulagMapY, gulagMapZ;
     private final boolean gulagEnabled, gulagCustomCoords, gulagCustomBuilding, gulagAutoSurfaceY;
+    private final double gulagBossMaxHp;
+    private final boolean gulagBossInfiniteHp;
     private final Map<UUID, Integer> teams;
     private final Map<UUID, String> names;
     private final Map<UUID, Integer> lives;
@@ -32,6 +34,7 @@ public class SyncTeamsS2CPacket {
                               boolean teamRevealEnabled, int teamRevealIntervalSec,
                               boolean gulagMapBuilt, int gulagMapX, int gulagMapY, int gulagMapZ,
                               boolean gulagEnabled, boolean gulagCustomCoords, boolean gulagCustomBuilding, boolean gulagAutoSurfaceY,
+                              double gulagBossMaxHp, boolean gulagBossInfiniteHp,
                               Map<UUID, Integer> teams, Map<UUID, String> names,
                               Map<UUID, Integer> lives, Map<UUID, Integer> kills, Set<UUID> spectators) {
         this.maxTeamSize = maxTeamSize;
@@ -47,6 +50,8 @@ public class SyncTeamsS2CPacket {
         this.gulagCustomCoords = gulagCustomCoords;
         this.gulagCustomBuilding = gulagCustomBuilding;
         this.gulagAutoSurfaceY = gulagAutoSurfaceY;
+        this.gulagBossMaxHp = gulagBossMaxHp;
+        this.gulagBossInfiniteHp = gulagBossInfiniteHp;
         this.teams = new HashMap<>(teams);
         this.names = new HashMap<>(names);
         this.lives = new HashMap<>(lives);
@@ -68,6 +73,8 @@ public class SyncTeamsS2CPacket {
         this.gulagCustomCoords = buf.readBoolean();
         this.gulagCustomBuilding = buf.readBoolean();
         this.gulagAutoSurfaceY = buf.readBoolean();
+        this.gulagBossMaxHp = buf.readDouble();
+        this.gulagBossInfiniteHp = buf.readBoolean();
 
         int nTeams = buf.readInt();
         this.teams = new HashMap<>(nTeams);
@@ -104,6 +111,8 @@ public class SyncTeamsS2CPacket {
         buf.writeBoolean(gulagCustomCoords);
         buf.writeBoolean(gulagCustomBuilding);
         buf.writeBoolean(gulagAutoSurfaceY);
+        buf.writeDouble(gulagBossMaxHp);
+        buf.writeBoolean(gulagBossInfiniteHp);
 
         buf.writeInt(teams.size());
         for (Map.Entry<UUID, Integer> e : teams.entrySet()) { buf.writeUUID(e.getKey()); buf.writeInt(e.getValue()); }
@@ -127,6 +136,7 @@ public class SyncTeamsS2CPacket {
                         teamRevealEnabled, teamRevealIntervalSec,
                         gulagMapBuilt, gulagMapX, gulagMapY, gulagMapZ,
                         gulagEnabled, gulagCustomCoords, gulagCustomBuilding, gulagAutoSurfaceY,
+                        gulagBossMaxHp, gulagBossInfiniteHp,
                         teams, names, lives, kills, spectators));
     }
 }

@@ -102,6 +102,8 @@ public class GulagManager {
     private static boolean hasCustomArena = false;       // Заданы ли свои координаты (X/Y/Z) с компьютера ГУЛАГа
     private static boolean useCustomBuilding = false;    // true = игрок сам построил арену (не перезаписывать блоками!)
     private static boolean autoSurfaceY = true;          // true = автоматически ставить на поверхность земли по X/Z
+    public static double bossMaxHealth = 120.0D;         // Настраиваемое ХП Босса ГУЛАГа (от 0 до бесконечности)
+    public static boolean bossInfiniteHealth = false;    // true = бесконечное ХП босса (∞)
     private static BlockPos arenaCenter = new BlockPos(850, 225, 850);
     private static boolean autoArenaBuilt = false;
     private static ServerLevel activeLevel = null;
@@ -124,6 +126,8 @@ public class GulagManager {
     public static boolean isUsingCustomCoords() { return hasCustomArena; }
     public static boolean isUsingCustomBuilding() { return useCustomBuilding; }
     public static boolean isAutoSurfaceY() { return autoSurfaceY; }
+    public static double getBossMaxHealth() { return bossMaxHealth; }
+    public static boolean isBossInfiniteHealth() { return bossInfiniteHealth; }
     public static int getArenaMapX() { return arenaCenter.getX(); }
     public static int getArenaMapY() { return arenaCenter.getY(); }
     public static int getArenaMapZ() { return arenaCenter.getZ(); }
@@ -196,14 +200,49 @@ public class GulagManager {
         }
     }
 
+    private static void applyBossHpSetting(ServerLevel sl, double hp, boolean infinite) {
+        if (infinite || Double.isInfinite(hp)) {
+            bossInfiniteHealth = true;
+        } else {
+            bossInfiniteHealth = false;
+            bossMaxHealth = (Double.isNaN(hp) || hp < 0.0D) ? 0.0D : hp;
+        }
+        // Если прямо сейчас идёт дуэль с Боссом — сразу обновляем его ХП!
+        if (sl != null && currentDuel != null && currentDuel.jailerBossUuid != null) {
+            Entity be = sl.getEntity(currentDuel.jailerBossUuid);
+            if (be instanceof GulagBossEntity boss && boss.isAlive()) {
+                boss.configureBossHealth(bossMaxHealth, bossInfiniteHealth);
+                if (currentDuel.bossBar != null) {
+                    currentDuel.bossBar.setProgress(boss.getBossBarProgress());
+                    currentDuel.bossBar.setName(buildBossBarTitle(boss));
+                }
+            }
+        }
+    }
+
+    private static String getBossHpDisplayLabel() {
+        return bossInfiniteHealth ? "∞ HP" : (GulagBossEntity.formatHp(bossMaxHealth) + " HP");
+    }
+
+    private static Component buildBossBarTitle(GulagBossEntity boss) {
+        if (boss.isInfiniteHp()) {
+            return Component.literal("§c§l☠ ОХРАННИК ГУЛАГА §d[∞ HP]");
+        }
+        return Component.literal("§c§l☠ ОХРАННИК ГУЛАГА §7["
+                + GulagBossEntity.formatHp(boss.getEffectiveHp()) + " / "
+                + GulagBossEntity.formatHp(boss.getEffectiveMaxHp()) + " HP]");
+    }
+
     public static void configureFromComputer(ServerPlayer sp, int x, int y, int z, boolean enabled,
-                                             boolean customCoords, boolean customBuilding, boolean autoY) {
+                                             boolean customCoords, boolean customBuilding, boolean autoY,
+                                             double bossHp, boolean bossInf) {
         ServerLevel sl = sp.serverLevel();
         activeLevel = sl;
         gulagEnabled = enabled;
         hasCustomArena = customCoords;
         useCustomBuilding = customBuilding;
         autoSurfaceY = autoY;
+        applyBossHpSetting(sl, bossHp, bossInf);
 
         int finalY = y;
         if (customCoords && autoY && !customBuilding) {
@@ -218,19 +257,21 @@ public class GulagManager {
         TeamManager.broadcastTeams(sl);
         sp.displayClientMessage(Component.literal(
                 customCoords
-                        ? String.format("§a[ПУЛЬТ ГУЛАГа] §fТочка ГУЛАГа сохранена (X: %d, Y: %d, Z: %d | %s).",
-                                x, finalY, z, customBuilding ? "Своя постройка" : "Авто-крепость")
-                        : "§a[ПУЛЬТ ГУЛАГа] §fНастройки сохранены (авто-позиция при старте игры)."), true);
+                        ? String.format("§a[ПУЛЬТ ГУЛАГа] §fСохранено (X:%d Y:%d Z:%d | %s | Босс: %s).",
+                                x, finalY, z, customBuilding ? "Своя постройка" : "Авто-крепость", getBossHpDisplayLabel())
+                        : String.format("§a[ПУЛЬТ ГУЛАГа] §fНастройки сохранены (Авто-позиция | Босс: %s).", getBossHpDisplayLabel())), true);
     }
 
     public static void configureAndBuildNow(ServerPlayer sp, int x, int y, int z, boolean enabled,
-                                            boolean customBuilding, boolean autoY) {
+                                            boolean customBuilding, boolean autoY,
+                                            double bossHp, boolean bossInf) {
         ServerLevel sl = sp.serverLevel();
         activeLevel = sl;
         gulagEnabled = enabled;
         hasCustomArena = true;
         useCustomBuilding = customBuilding;
         autoSurfaceY = autoY;
+        applyBossHpSetting(sl, bossHp, bossInf);
 
         int finalY = y;
         if (autoY && !customBuilding) {
@@ -249,8 +290,8 @@ public class GulagManager {
         TeamManager.broadcastTeams(sl);
         sp.displayClientMessage(Component.literal(
                 customBuilding
-                        ? String.format("§a[ПУЛЬТ ГУЛАГа] §fСвоя арена ГУЛАГа привязана к точке (%d, %d, %d)!", x, finalY, z)
-                        : String.format("§a[ПУЛЬТ ГУЛАГа] §fКрепость ГУЛАГ построена на карте в точке (%d, %d, %d)!", x, finalY, z)), false);
+                        ? String.format("§a[ПУЛЬТ ГУЛАГа] §fСвоя арена привязана (%d, %d, %d) | Босс: %s!", x, finalY, z, getBossHpDisplayLabel())
+                        : String.format("§a[ПУЛЬТ ГУЛАГа] §fКрепость ГУЛАГ построена (%d, %d, %d) | Босс: %s!", x, finalY, z, getBossHpDisplayLabel())), false);
     }
 
     public static void buildGulagLocationNearPlayer(ServerPlayer sp) {
@@ -578,15 +619,16 @@ public class GulagManager {
         boss.setCustomName(Component.literal("§c§l☠ ОХРАННИК ГУЛАГА"));
         boss.setCustomNameVisible(true);
         boss.setPersistenceRequired();
-        boss.setHealth(boss.getMaxHealth());
+        boss.configureBossHealth(bossMaxHealth, bossInfiniteHealth);
 
         boss.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, INTRO_TICKS + COUNTDOWN_TICKS, 6, false, false, false));
         boss.setTarget(target);
         sl.addFreshEntity(boss);
 
         duel.jailerBossUuid = boss.getUUID();
-        duel.bossBar = new ServerBossEvent(Component.literal("§c§l☠ ОХРАННИК ГУЛАГА — УБЕЙ ЧТОБЫ ВЫЙТИ!"),
+        duel.bossBar = new ServerBossEvent(buildBossBarTitle(boss),
                 BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
+        duel.bossBar.setProgress(boss.getBossBarProgress());
         duel.bossBar.addPlayer(target);
     }
 
@@ -659,7 +701,10 @@ public class GulagManager {
             Entity be = sl.getEntity(duel.jailerBossUuid);
             if (be instanceof GulagBossEntity v && v.isAlive()) {
                 boss = v;
-                if (duel.bossBar != null) duel.bossBar.setProgress(Mth.clamp(v.getHealth() / v.getMaxHealth(), 0.0F, 1.0F));
+                if (duel.bossBar != null) {
+                    duel.bossBar.setProgress(v.getBossBarProgress());
+                    duel.bossBar.setName(buildBossBarTitle(v));
+                }
                 if (duel.phase >= GSTATE_FIGHT && v.getTarget() == null) v.setTarget(pA);
             } else {
                 // Босс-Охранник повержен -> ПОБЕДА игрока!
@@ -710,6 +755,9 @@ public class GulagManager {
                 duel.phase = GSTATE_FIGHT;
                 duel.timerTicks = FIGHT_TICKS;
                 setCellGates(sl, false); // Открываем железные решётки!
+                if (boss != null && boss.isZeroHpBoss()) {
+                    boss.kill(); // Если ХП босса выставлено на 0 — он мгновенно падает при открытии ворот!
+                }
                 playDuelSound(pA, pB, ModSounds.GREEN_HORN.get(), 1.15F, 1.05F);
                 pA.displayClientMessage(Component.literal("§a§l[БОЙ!] §fУбей врага, чтобы вернуть свой лут и выйти из ГУЛАГа!"), true);
                 if (pB != null) pB.displayClientMessage(Component.literal("§a§l[БОЙ!] §fУбей врага, чтобы вернуть свой лут и выйти из ГУЛАГа!"), true);

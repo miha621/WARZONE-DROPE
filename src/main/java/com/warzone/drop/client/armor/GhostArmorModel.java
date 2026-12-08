@@ -8,7 +8,7 @@ import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
 
 /**
- * 3D-модель брони «Гоуст» (v3.4.4, 1024x1024 HD поверх 128x128 UV):
+ * 3D-модель брони «Гоуст» (v3.5.4, 1024x1024 HD поверх 128x128 UV):
  * - Точная 64x64 HD скульптурная маска-череп с превью (без громоздких кубических нашлёпок поверх лица) +
  *   3D тактические наушники ComTac с дужками и микрофоном.
  * - Увеличены зазоры базовых слоёв (head 0.54F, body 0.36F, arms 0.36F, legs 0.32F, shoes 0.54F),
@@ -21,14 +21,24 @@ public class GhostArmorModel {
         PartDefinition root = mesh.getRoot();
 
         // =====================================================================
-        // 1. ГОЛОВА: Балаклава (0.54F — полностью закрывает 0.50F шапку скина!) +
-        //    чистая 64x64 HD маска-череп спереди + 3D наушники ComTac!
+        // 1. ГОЛОВА: Классическая матовая чёрная балаклава MW2 (0.54F) с принт-черепом
+        //    на нижней части лица + тонкие 3D тактические очки + наушники ComTac!
         // =====================================================================
         PartDefinition head = root.addOrReplaceChild("head",
                 CubeListBuilder.create()
-                        .texOffs(0, 0).addBox(-4.0F, -8.0F, -4.0F, 8, 8, 8, new CubeDeformation(0.54F))
-                        .texOffs(32, 0).addBox(-4.0F, -8.0F, -4.32F, 8, 8, 1, new CubeDeformation(0.38F)),
+                        .texOffs(0, 0).addBox(-4.0F, -8.0F, -4.0F, 8, 8, 8, new CubeDeformation(0.54F)),
                 PartPose.ZERO);
+
+        // Тонкие 3D тактические солнцезащитные очки плотно по лицу (как в классическом MW2!)
+        head.addOrReplaceChild("glasses_lens_r",
+                CubeListBuilder.create().texOffs(82, 0).addBox(-1.5F, -1.0F, -0.5F, 3, 2, 1, new CubeDeformation(-0.20F)),
+                PartPose.offsetAndRotation(-1.76F, -4.85F, -4.42F, 0.0F, 0.10F, 0.0F));
+        head.addOrReplaceChild("glasses_lens_l",
+                CubeListBuilder.create().texOffs(82, 0).addBox(-1.5F, -1.0F, -0.5F, 3, 2, 1, new CubeDeformation(-0.20F)),
+                PartPose.offsetAndRotation(1.76F, -4.85F, -4.42F, 0.0F, -0.10F, 0.0F));
+        head.addOrReplaceChild("glasses_bridge",
+                CubeListBuilder.create().texOffs(60, 0).addBox(-1.0F, -0.5F, -0.5F, 2, 1, 1, new CubeDeformation(-0.30F)),
+                PartPose.offset(0.0F, -5.08F, -4.52F));
 
         // 3D тактические наушники ComTac: оголовье + металлические дужки + оливковые чашки + микрофон
         head.addOrReplaceChild("hs_band",

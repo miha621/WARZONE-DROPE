@@ -1,6 +1,7 @@
 package com.warzone.drop.client;
 
 import com.warzone.drop.data.GasZoneManager;
+import com.warzone.drop.entity.GulagBossEntity;
 import com.warzone.drop.network.ConfigureGulagC2SPacket;
 import com.warzone.drop.network.ModMessages;
 import net.minecraft.client.Minecraft;
@@ -13,11 +14,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
 /**
- * 3D Компьютер настройки ГУЛАГа (Warzone v3.2.0):
- * - Детализированная 160x160 спутниковая карта мира с показом кольца зоны газа и контура крепости ГУЛАГ!
+ * 3D Компьютер настройки ГУЛАГа (Warzone v3.5.5):
+ * - Детализированная спутниковая карта мира с показом кольца зоны газа и контура крепости ГУЛАГ!
  * - Клик ЛКМ по карте выбирает точное место, где будет стоять ГУЛАГ!
- * - Поддержка как авто-постройки тюремной крепости в заданных координатах, так и своей ручной постройки,
- *   а также кнопка мгновенной постройки ГУЛАГа прямо сейчас!
+ * - Настройка здоровья Босса ГУЛАГа от 0 до бесконечности (∞), с кнопкой мгновенного переключения ∞
+ *   и поддержкой любых чисел (даже выше ванильного лимита 1024 HP)!
  */
 public class GulagControlScreen extends Screen {
     private final BlockPos origin;
@@ -27,13 +28,15 @@ public class GulagControlScreen extends Screen {
     private boolean customCoords;
     private boolean customBuilding;
     private boolean autoSurfaceY;
+    private double bossMaxHp;
+    private boolean bossInfiniteHp;
     private double mapViewRadius = 260.0;
 
     private int panelLeft, panelTop, panelW, panelH;
     private int mapX, mapY, mapSize = 154;
 
-    private EditBox xBox, yBox, zBox;
-    private Button enabledBtn, modeBtn, buildTypeBtn, autoYBtn;
+    private EditBox xBox, yBox, zBox, bossHpBox;
+    private Button enabledBtn, modeBtn, buildTypeBtn, autoYBtn, bossInfBtn;
 
     public GulagControlScreen(BlockPos origin) {
         super(Component.literal("Пульт управления ГУЛАГом"));
@@ -42,6 +45,8 @@ public class GulagControlScreen extends Screen {
         this.customCoords = ClientDropState.gulagCustomCoords;
         this.customBuilding = ClientDropState.gulagCustomBuilding;
         this.autoSurfaceY = ClientDropState.gulagAutoSurfaceY;
+        this.bossMaxHp = Math.max(0.0D, ClientDropState.gulagBossMaxHp);
+        this.bossInfiniteHp = ClientDropState.gulagBossInfiniteHp;
         if (ClientDropState.gulagMapBuilt || ClientDropState.gulagCustomCoords) {
             this.gulagX = ClientDropState.gulagMapX;
             this.gulagY = ClientDropState.gulagMapY;
@@ -100,73 +105,115 @@ public class GulagControlScreen extends Screen {
         this.enabledBtn = this.addRenderableWidget(Button.builder(getEnabledLabel(), b -> {
             gulagEnabled = !gulagEnabled;
             b.setMessage(getEnabledLabel());
-        }).bounds(rx, panelTop + 28, rw, 17).build());
+        }).bounds(rx, panelTop + 26, rw, 16).build());
 
         this.modeBtn = this.addRenderableWidget(Button.builder(getModeLabel(), b -> {
             customCoords = !customCoords;
             b.setMessage(getModeLabel());
-        }).bounds(rx, panelTop + 49, rw, 17).build());
+        }).bounds(rx, panelTop + 45, rw, 16).build());
 
         this.buildTypeBtn = this.addRenderableWidget(Button.builder(getBuildTypeLabel(), b -> {
             customBuilding = !customBuilding;
             b.setMessage(getBuildTypeLabel());
-        }).bounds(rx, panelTop + 70, rw, 17).build());
+        }).bounds(rx, panelTop + 64, rw, 16).build());
 
         // Координаты X, Y, Z + Авто Y
-        int coordY = panelTop + 104;
+        int coordY = panelTop + 95;
         int boxW = 62;
-        this.xBox = makeBox(rx + 14, coordY, boxW, String.valueOf(gulagX));
-        this.zBox = makeBox(rx + 96, coordY, boxW, String.valueOf(gulagZ));
+        this.xBox = makeBox(rx + 14, coordY, boxW, 15, 10, String.valueOf(gulagX));
+        this.zBox = makeBox(rx + 96, coordY, boxW, 15, 10, String.valueOf(gulagZ));
 
-        int yRow = panelTop + 125;
-        this.yBox = makeBox(rx + 14, yRow, boxW, String.valueOf(gulagY));
+        int yRow = panelTop + 114;
+        this.yBox = makeBox(rx + 14, yRow, boxW, 15, 10, String.valueOf(gulagY));
         this.autoYBtn = this.addRenderableWidget(Button.builder(getAutoYLabel(), b -> {
             autoSurfaceY = !autoSurfaceY;
             b.setMessage(getAutoYLabel());
-        }).bounds(rx + 82, yRow, rw - 82, 16).build());
+        }).bounds(rx + 82, yRow, rw - 82, 15).build());
 
-        // Сохранить / Построить сейчас / Авто-сброс / Закрыть
-        this.addRenderableWidget(Button.builder(Component.literal("§eСохранить точку для игры"), b -> {
+        // Настройка ХП Босса ГУЛАГа (от 0 до бесконечности ∞!)
+        int hpRow = panelTop + 145;
+        int infBtnW = 74;
+        String initHpStr = bossInfiniteHp ? "∞" : formatEditableHp(bossMaxHp);
+        this.bossHpBox = makeBox(rx, hpRow, rw - infBtnW - 4, 16, 18, initHpStr);
+        this.bossHpBox.setResponder(val -> {
+            String t = val.trim().toLowerCase();
+            if (t.equals("∞") || t.equals("inf") || t.equals("infinity") || t.startsWith("беск")) {
+                if (!bossInfiniteHp) {
+                    bossInfiniteHp = true;
+                    if (bossInfBtn != null) bossInfBtn.setMessage(getBossInfLabel());
+                }
+            } else if (!t.isEmpty()) {
+                if (bossInfiniteHp) {
+                    bossInfiniteHp = false;
+                    if (bossInfBtn != null) bossInfBtn.setMessage(getBossInfLabel());
+                }
+            }
+        });
+
+        this.bossInfBtn = this.addRenderableWidget(Button.builder(getBossInfLabel(), b -> {
+            if (!bossInfiniteHp) {
+                parseBossHpInput();
+                bossInfiniteHp = true;
+                bossHpBox.setValue("∞");
+            } else {
+                bossInfiniteHp = false;
+                bossHpBox.setValue(formatEditableHp(bossMaxHp));
+            }
+            b.setMessage(getBossInfLabel());
+        }).bounds(rx + rw - infBtnW, hpRow, infBtnW, 16).build());
+
+        // Сохранить / Построить сейчас / Удалить арену / Авто-позиция / Закрыть
+        this.addRenderableWidget(Button.builder(Component.literal("§eСохранить настройки ГУЛАГа"), b -> {
             readFields();
             ModMessages.sendToServer(new ConfigureGulagC2SPacket(
                     gulagX, gulagY, gulagZ, gulagEnabled, customCoords, customBuilding, autoSurfaceY,
-                    ConfigureGulagC2SPacket.MODE_SAVE));
+                    bossMaxHp, bossInfiniteHp, ConfigureGulagC2SPacket.MODE_SAVE));
             this.onClose();
-        }).bounds(rx, panelTop + 168, rw, 18).build());
+        }).bounds(rx, panelTop + 178, rw, 18).build());
 
         this.addRenderableWidget(Button.builder(Component.literal("§a🏛 ПОСТРОИТЬ ГУЛАГ СЕЙЧАС"), b -> {
             readFields();
             customCoords = true;
             ModMessages.sendToServer(new ConfigureGulagC2SPacket(
                     gulagX, gulagY, gulagZ, gulagEnabled, true, customBuilding, autoSurfaceY,
-                    ConfigureGulagC2SPacket.MODE_BUILD_NOW));
+                    bossMaxHp, bossInfiniteHp, ConfigureGulagC2SPacket.MODE_BUILD_NOW));
             this.onClose();
-        }).bounds(rx, panelTop + 191, rw, 22).build());
+        }).bounds(rx, panelTop + 199, rw, 20).build());
 
         this.addRenderableWidget(Button.builder(Component.literal("§c🗑 Удалить арену с карты"), b -> {
+            readFields();
             ModMessages.sendToServer(new ConfigureGulagC2SPacket(
                     gulagX, gulagY, gulagZ, gulagEnabled, false, false, true,
-                    ConfigureGulagC2SPacket.MODE_DELETE_ARENA));
+                    bossMaxHp, bossInfiniteHp, ConfigureGulagC2SPacket.MODE_DELETE_ARENA));
             this.onClose();
-        }).bounds(rx, panelTop + 217, rw, 18).build());
+        }).bounds(rx, panelTop + 222, rw, 17).build());
 
         this.addRenderableWidget(Button.builder(Component.literal("§7↺ Авто-позиция"), b -> {
+            readFields();
             ModMessages.sendToServer(new ConfigureGulagC2SPacket(
                     gulagX, gulagY, gulagZ, gulagEnabled, false, false, true,
-                    ConfigureGulagC2SPacket.MODE_RESET_AUTO));
+                    bossMaxHp, bossInfiniteHp, ConfigureGulagC2SPacket.MODE_RESET_AUTO));
             this.onClose();
-        }).bounds(rx, panelTop + 240, halfW, 17).build());
+        }).bounds(rx, panelTop + 242, halfW, 17).build());
 
         this.addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> this.onClose())
-                .bounds(rx + halfW + 4, panelTop + 240, halfW, 17).build());
+                .bounds(rx + halfW + 4, panelTop + 242, halfW, 17).build());
     }
 
-    private EditBox makeBox(int x, int y, int w, String val) {
-        EditBox box = new EditBox(this.font, x, y, w, 16, Component.literal(""));
-        box.setMaxLength(10);
+    private EditBox makeBox(int x, int y, int w, int h, int maxLen, String val) {
+        EditBox box = new EditBox(this.font, x, y, w, h, Component.literal(""));
+        box.setMaxLength(maxLen);
         box.setValue(val);
         this.addRenderableWidget(box);
         return box;
+    }
+
+    private String formatEditableHp(double hp) {
+        if (Double.isNaN(hp) || hp <= 0.0D) return "0";
+        if (Math.abs(hp - Math.rint(hp)) < 1e-6 && hp < 9.0e15) {
+            return String.valueOf((long) Math.rint(hp));
+        }
+        return GulagBossEntity.formatHp(hp);
     }
 
     private Component getEnabledLabel() {
@@ -185,6 +232,10 @@ public class GulagControlScreen extends Screen {
         return Component.literal(autoSurfaceY ? "§aВысота: По земле" : "§eВысота: Свой Y");
     }
 
+    private Component getBossInfLabel() {
+        return Component.literal(bossInfiniteHp ? "§d∞ БЕСКОН." : "§7∞ Выкл");
+    }
+
     private void rebuildMap() {
         TacticalMapRenderer.rebuildTerrain(origin.getX(), origin.getZ(), mapViewRadius);
     }
@@ -197,10 +248,31 @@ public class GulagControlScreen extends Screen {
         }
     }
 
+    private void parseBossHpInput() {
+        String raw = bossHpBox.getValue().trim().replace(',', '.');
+        String low = raw.toLowerCase();
+        if (low.equals("∞") || low.equals("inf") || low.equals("infinity") || low.startsWith("беск")) {
+            bossInfiniteHp = true;
+            return;
+        }
+        try {
+            double parsed = Double.parseDouble(raw);
+            if (Double.isInfinite(parsed) && parsed > 0) {
+                bossInfiniteHp = true;
+            } else if (!Double.isNaN(parsed)) {
+                bossInfiniteHp = false;
+                bossMaxHp = Math.max(0.0D, parsed);
+            }
+        } catch (Exception ignored) {
+            // Если поле пустое или неверный текст — оставляем прошлое корректное значение
+        }
+    }
+
     private void readFields() {
         gulagX = parseI(xBox.getValue(), gulagX);
         gulagY = parseI(yBox.getValue(), gulagY);
         gulagZ = parseI(zBox.getValue(), gulagZ);
+        parseBossHpInput();
     }
 
     private int parseI(String s, int fb) { try { return Integer.parseInt(s.trim()); } catch (Exception e) { return fb; } }
@@ -234,7 +306,7 @@ public class GulagControlScreen extends Screen {
         g.fill(panelLeft, panelTop, panelLeft + panelW, panelTop + panelH, 0xEE140B0C);
         g.renderOutline(panelLeft, panelTop, panelW, panelH, 0xFFE84842);
         g.fill(panelLeft + 1, panelTop + 1, panelLeft + panelW - 1, panelTop + 22, 0xFF281214);
-        g.drawCenteredString(this.font, "§c⛓ ПУЛЬТ УПРАВЛЕНИЯ ГУЛАГОМ (ПОЗИЦИЯ НА КАРТЕ)", panelLeft + panelW / 2, panelTop + 7, 0xFFFFFF);
+        g.drawCenteredString(this.font, "§c⛓ ПУЛЬТ УПРАВЛЕНИЯ ГУЛАГОМ (ПОЗИЦИЯ И БОСС)", panelLeft + panelW / 2, panelTop + 7, 0xFFFFFF);
 
         // 1. Детализированная 160x160 спутниково-топографическая карта
         TacticalMapRenderer.renderMapBaseAndOverlays(
@@ -243,7 +315,7 @@ public class GulagControlScreen extends Screen {
                 mouseX, mouseY, 0xFFE84842
         );
 
-        // 2. Предпросмотр кольца газовой зоны поверх карты (чтобы видеть: внутри или снаружи зоны)
+        // 2. Предпросмотр кольца газовой зоны поверх карты
         double zCx = ClientDropState.zoneActive ? ClientDropState.zoneCenterX
                 : (GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterX : origin.getX());
         double zCz = ClientDropState.zoneActive ? ClientDropState.zoneCenterZ
@@ -256,7 +328,7 @@ public class GulagControlScreen extends Screen {
             TacticalMapRenderer.drawCircle(g, zPxX, zPxY, zRadPx, mapX, mapY, mapSize, 0xAA38F068, false, 1);
         }
 
-        // 3. Предпросмотр выбранной точки крепости ГУЛАГ (красно-золотой контур + габариты 22x54 блока!)
+        // 3. Предпросмотр выбранной точки крепости ГУЛАГ
         int curGx = parseI(xBox.getValue(), gulagX);
         int curGz = parseI(zBox.getValue(), gulagZ);
         int gxPx = TacticalMapRenderer.worldToPx(curGx, origin.getX(), mapViewRadius, mapX, mapSize);
@@ -276,14 +348,16 @@ public class GulagControlScreen extends Screen {
         g.drawString(this.font, "§cЛКМ по карте §7— точка ГУЛАГа", mapX, mapY + mapSize + 9, 0xFFFFFF);
 
         int rx = mapX + mapSize + 12;
-        g.drawString(this.font, "§7Координаты центра арены ГУЛАГа:", rx, panelTop + 92, 0xFFFFFF);
-        g.drawString(this.font, "§7X:", rx + 2, panelTop + 108, 0xFFFFFF);
-        g.drawString(this.font, "§7Z:", rx + 84, panelTop + 108, 0xFFFFFF);
-        g.drawString(this.font, "§7Y:", rx + 2, panelTop + 129, 0xFFFFFF);
+        g.drawString(this.font, "§7Координаты центра арены:", rx, panelTop + 84, 0xFFFFFF);
+        g.drawString(this.font, "§7X:", rx + 2, panelTop + 98, 0xFFFFFF);
+        g.drawString(this.font, "§7Z:", rx + 84, panelTop + 98, 0xFFFFFF);
+        g.drawString(this.font, "§7Y:", rx + 2, panelTop + 117, 0xFFFFFF);
+
+        // Заголовок настройки ХП Босса
+        g.drawString(this.font, "§c☠ ХП Босса ГУЛАГа §7(0 — ∞):", rx, panelTop + 134, 0xFFFFFF);
 
         // Памятка о полной защите от газа
-        g.drawString(this.font, "§a✔ Внутри ГУЛАГа НЕТ газа и урона,", rx, panelTop + 146, 0xFFFFFF);
-        g.drawString(this.font, "§7  даже если он оказался за зоной!", rx, panelTop + 156, 0xAAAAAA);
+        g.drawString(this.font, "§a✔ Внутри ГУЛАГа нет газа даже за зоной", rx, panelTop + 165, 0xFFFFFF);
 
         super.render(g, mouseX, mouseY, partialTick);
     }

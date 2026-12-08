@@ -61,6 +61,8 @@ public class ClientDropState {
     public static boolean gulagCustomCoords = false;
     public static boolean gulagCustomBuilding = false;
     public static boolean gulagAutoSurfaceY = true;
+    public static double gulagBossMaxHp = 120.0D;
+    public static boolean gulagBossInfiniteHp = false;
 
     public static boolean isPointInsideGulag(double x, double y, double z) {
         if (gulagState != GulagManager.GSTATE_NONE) {
@@ -173,6 +175,7 @@ public class ClientDropState {
                                    boolean revealEnabled, int revealIntervalSec,
                                    boolean gBuilt, int gX, int gY, int gZ,
                                    boolean gEnabled, boolean gCustomCoords, boolean gCustomBuild, boolean gAutoY,
+                                   double gBossHp, boolean gBossInf,
                                    Map<UUID, Integer> teams, Map<UUID, String> names,
                                    Map<UUID, Integer> lives, Map<UUID, Integer> kills, Set<UUID> spectators) {
         maxTeamSize = maxSize;
@@ -188,6 +191,8 @@ public class ClientDropState {
         gulagCustomCoords = gCustomCoords;
         gulagCustomBuilding = gCustomBuild;
         gulagAutoSurfaceY = gAutoY;
+        gulagBossMaxHp = gBossHp;
+        gulagBossInfiniteHp = gBossInf;
         PLAYER_TEAMS.clear(); PLAYER_TEAMS.putAll(teams);
         PLAYER_NAMES.clear(); PLAYER_NAMES.putAll(names);
         PLAYER_LIVES.clear(); PLAYER_LIVES.putAll(lives);
