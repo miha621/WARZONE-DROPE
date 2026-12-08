@@ -319,10 +319,15 @@ public class GasZoneManager {
                     if (currentStage < totalStages && currentRadius > cfgFinalRadius + 0.01F) {
                         beginStage(currentStage + 1);
                         broadcastZone(activeLevel);
+                        int bonusStacks = (currentStage >= 4) ? 2 : 1; // +$100 на ранних фазах, +$200 на поздних!
                         for (ServerPlayer sp : activeLevel.players()) {
+                            boolean getsBonus = sp.isAlive() && !sp.isSpectator() && !GulagManager.isInGulag(sp.getUUID());
+                            if (getsBonus) TeamManager.giveCash(sp, bonusStacks);
                             sp.displayClientMessage(Component.literal(
-                                    String.format("§e[СТАДИЯ %d/%d] §fУрон газа удвоен: §c×%.0f (%.1f HP/с)!",
-                                            currentStage, totalStages, getDamageMultiplier(), getCurrentDamage())), true);
+                                    String.format("§e[СТАДИЯ %d/%d]%s §fУрон газа: §c×%.0f (%.1f HP/с)!",
+                                            currentStage, totalStages,
+                                            getsBonus ? (" §a+$" + (bonusStacks * 100) + "§e") : "",
+                                            getDamageMultiplier(), getCurrentDamage())), true);
                         }
                     } else {
                         // Полная остановка на финальном радиусе — больше никогда не пульсирует!
@@ -334,8 +339,11 @@ public class GasZoneManager {
                         stageTimerTicks = 0;
                         broadcastZone(activeLevel);
                         for (ServerPlayer sp : activeLevel.players()) {
+                            boolean getsBonus = sp.isAlive() && !sp.isSpectator() && !GulagManager.isInGulag(sp.getUUID());
+                            if (getsBonus) TeamManager.giveCash(sp, 2); // +$200 за выход в финальный круг!
                             sp.displayClientMessage(Component.literal(
-                                    String.format("§a[ЗОНА ОСТАНОВИЛАСЬ] §fФинальный радиус: %.0fм от центра!", currentRadius)), true);
+                                    String.format("§a[ЗОНА ОСТАНОВИЛАСЬ]%s §fФинальный радиус: %.0fм!",
+                                            getsBonus ? " §a+$200" : "", currentRadius)), true);
                         }
                     }
                 }

@@ -2,7 +2,6 @@ package com.warzone.drop.client;
 
 import com.warzone.drop.WarzoneDropMod;
 import com.warzone.drop.data.GulagManager;
-import com.warzone.drop.data.TeamManager;
 import com.warzone.drop.entity.GasMissileEntity;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -92,16 +91,15 @@ public class GasZoneAndPingRenderer {
         GasMissileEntity explodingMissile = CutsceneAndHudHandler.getCachedExplodingMissile();
         boolean hasZone = ClientDropState.zoneActive;
         boolean hasPings = !ClientDropState.ACTIVE_PINGS.isEmpty();
-        boolean hasTeamReveal = ClientDropState.teamRevealTicksLeft > 0 && !ClientDropState.TEAM_REVEAL_MARKERS.isEmpty();
         boolean hasGulagFlag = ClientDropState.gulagState == GulagManager.GSTATE_OVERTIME;
-        if (!hasZone && !hasPings && !hasTeamReveal && !hasGulagFlag && explodingMissile == null) return;
+        if (!hasZone && !hasPings && !hasGulagFlag && explodingMissile == null) return;
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
         // Когда игрок находится внутри локации ГУЛАГ, стена газа не рендерится и не мешает бою!
         if (ClientDropState.isLocalPlayerInGulagSafeZone(mc.player)) {
             hasZone = false;
-            if (!hasPings && !hasTeamReveal && !hasGulagFlag && explodingMissile == null) return;
+            if (!hasPings && !hasGulagFlag && explodingMissile == null) return;
         }
 
         Vec3 camPos = event.getCamera().getPosition();
@@ -264,64 +262,7 @@ public class GasZoneAndPingRenderer {
             }
         }
 
-        // 4. ПОДСВЕТКА ВСЕХ КОМАНД ЦВЕТОМ КОМАНДЫ НА ВСЮ КАРТУ (высокие небесные лучи на 5 сек!)
-        if (hasTeamReveal) {
-            float fade = Math.min(1.0F, ClientDropState.teamRevealTicksLeft / 20.0F);
-            for (ClientDropState.TeamRevealMarker tm : ClientDropState.TEAM_REVEAL_MARKERS) {
-                if (tm.uuid.equals(mc.player.getUUID())) continue;
-                int rgb = (tm.teamId >= 1 && tm.teamId <= TeamManager.MAX_TEAMS) ? TeamManager.TEAM_RGB[tm.teamId] : 0xFFFFFF;
-                float tr = ((rgb >> 16) & 0xFF) / 255.0F;
-                float tg = ((rgb >> 8) & 0xFF) / 255.0F;
-                float tb = (rgb & 0xFF) / 255.0F;
-
-                float px = tm.x, py = tm.y, pz = tm.z;
-                float w = 0.36F;
-                float hBeam = 240.0F;
-
-                buf.vertex(m, px - w, py, pz).color(tr, tg, tb, 0.78F * fade).endVertex();
-                buf.vertex(m, px + w, py, pz).color(tr, tg, tb, 0.78F * fade).endVertex();
-                buf.vertex(m, px + w * 0.7F, py + hBeam, pz).color(tr, tg, tb, 0.08F * fade).endVertex();
-                buf.vertex(m, px - w * 0.7F, py + hBeam, pz).color(tr, tg, tb, 0.08F * fade).endVertex();
-
-                buf.vertex(m, px, py, pz - w).color(tr, tg, tb, 0.78F * fade).endVertex();
-                buf.vertex(m, px, py, pz + w).color(tr, tg, tb, 0.78F * fade).endVertex();
-                buf.vertex(m, px, py + hBeam, pz + w * 0.7F).color(tr, tg, tb, 0.08F * fade).endVertex();
-                buf.vertex(m, px, py + hBeam, pz - w * 0.7F).color(tr, tg, tb, 0.08F * fade).endVertex();
-            }
-        }
-
         tess.end();
-
-        // Второй лёгкий проход (сквозь стены!) — чтобы команды было видно цветом своей команды по всей карте!
-        if (hasTeamReveal) {
-            RenderSystem.disableDepthTest();
-            buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-            float fade = Math.min(1.0F, ClientDropState.teamRevealTicksLeft / 20.0F);
-            for (ClientDropState.TeamRevealMarker tm : ClientDropState.TEAM_REVEAL_MARKERS) {
-                if (tm.uuid.equals(mc.player.getUUID())) continue;
-                int rgb = (tm.teamId >= 1 && tm.teamId <= TeamManager.MAX_TEAMS) ? TeamManager.TEAM_RGB[tm.teamId] : 0xFFFFFF;
-                float tr = ((rgb >> 16) & 0xFF) / 255.0F;
-                float tg = ((rgb >> 8) & 0xFF) / 255.0F;
-                float tb = (rgb & 0xFF) / 255.0F;
-
-                float px = tm.x, py = tm.y, pz = tm.z;
-                float w = 0.42F;
-                float hMark = 2.4F;
-                float a = 0.44F * fade;
-
-                buf.vertex(m, px - w, py, pz).color(tr, tg, tb, a).endVertex();
-                buf.vertex(m, px + w, py, pz).color(tr, tg, tb, a).endVertex();
-                buf.vertex(m, px + w, py + hMark, pz).color(tr, tg, tb, a).endVertex();
-                buf.vertex(m, px - w, py + hMark, pz).color(tr, tg, tb, a).endVertex();
-
-                buf.vertex(m, px, py, pz - w).color(tr, tg, tb, a).endVertex();
-                buf.vertex(m, px, py, pz + w).color(tr, tg, tb, a).endVertex();
-                buf.vertex(m, px, py + hMark, pz + w).color(tr, tg, tb, a).endVertex();
-                buf.vertex(m, px, py + hMark, pz - w).color(tr, tg, tb, a).endVertex();
-            }
-            tess.end();
-            RenderSystem.enableDepthTest();
-        }
 
         RenderSystem.enableCull();
         RenderSystem.depthMask(true);

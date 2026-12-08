@@ -3,6 +3,9 @@ package com.warzone.drop.data;
 import com.warzone.drop.WarzoneDropMod;
 import com.warzone.drop.entity.ExtractionHeliEntity;
 import com.warzone.drop.entity.ModEntities;
+import com.warzone.drop.item.ModItems;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
 import com.warzone.drop.network.ModMessages;
 import com.warzone.drop.network.SyncTeamRevealS2CPacket;
 import com.warzone.drop.network.SyncTeamsS2CPacket;
@@ -175,18 +178,13 @@ public class TeamManager {
         ServerScoreboard sb = level.getScoreboard();
         String name = player.getScoreboardName();
         PlayerTeam existing = sb.getPlayersTeam(name);
-        if (teamId <= 0 || teamId > MAX_TEAMS) {
-            if (existing != null && existing.getName().startsWith("wz_t")) {
-                sb.removePlayerFromTeam(name, existing);
-            }
-            return;
-        }
-        String key = "wz_t" + teamId;
+        int safeTid = (teamId >= 1 && teamId <= MAX_TEAMS) ? teamId : 0;
+        String key = "wz_t" + safeTid;
         PlayerTeam pt = sb.getPlayerTeam(key);
         if (pt == null) {
             pt = sb.addPlayerTeam(key);
         }
-        pt.setColor(TEAM_FORMATS[teamId]);
+        pt.setColor(TEAM_FORMATS[safeTid]);
         pt.setNameTagVisibility(Team.Visibility.NEVER);
         if (existing != pt) {
             sb.addPlayerToTeam(name, pt);
@@ -199,6 +197,7 @@ public class TeamManager {
         teamRevealActiveTicks = TEAM_REVEAL_DURATION_TICKS;
         teamRevealCooldownTicks = teamRevealIntervalSeconds * 20;
 
+        // Подсвечиваем ТОЛЬКО саму 3D-модель каждого игрока цветом его команды (без небесных лучей!)
         for (ServerPlayer sp : level.players()) {
             if (!sp.isAlive() || sp.isSpectator()) continue;
             int tid = getTeam(sp.getUUID());
@@ -206,33 +205,14 @@ public class TeamManager {
             sp.addEffect(new MobEffectInstance(MobEffects.GLOWING, TEAM_REVEAL_DURATION_TICKS, 0, false, false, false));
         }
 
-        broadcastRevealPositions(level, teamRevealActiveTicks);
-
-        for (ServerPlayer sp : level.players()) {
-            sp.playNotifySound(ModSounds.UAV_ONLINE.get(), SoundSource.AMBIENT, 0.9F, 1.25F);
-            sp.displayClientMessage(Component.literal("§e[ПОДСВЕТКА КАРТЫ] §fВсе команды подсвечены цветом на 5 секунд!"), true);
-        }
-    }
-
-    private static void broadcastRevealPositions(ServerLevel level, int ticksLeft) {
-        List<UUID> uuids = new ArrayList<>();
-        List<Float> xs = new ArrayList<>();
-        List<Float> ys = new ArrayList<>();
-        List<Float> zs = new ArrayList<>();
-        List<Integer> teams = new ArrayList<>();
-
-        for (ServerPlayer sp : level.players()) {
-            if (!sp.isAlive() || sp.isSpectator()) continue;
-            uuids.add(sp.getUUID());
-            xs.add((float) sp.getX());
-            ys.add((float) sp.getY());
-            zs.add((float) sp.getZ());
-            teams.add(getTeam(sp.getUUID()));
-        }
-
-        SyncTeamRevealS2CPacket pkt = new SyncTeamRevealS2CPacket(ticksLeft, uuids, xs, ys, zs, teams);
+        // Один лёгкий пакет-уведомление вместо спама координат каждые 4 тика (0% лишней нагрузки на сеть!)
+        SyncTeamRevealS2CPacket pkt = new SyncTeamRevealS2CPacket(
+                teamRevealActiveTicks, Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
         for (ServerPlayer sp : level.players()) {
             ModMessages.sendToPlayer(pkt, sp);
+            sp.playNotifySound(ModSounds.UAV_ONLINE.get(), SoundSource.AMBIENT, 0.9F, 1.25F);
+            sp.displayClientMessage(Component.literal("§e[ПОДСВЕТКА ИГРОКОВ] §fМодели игроков подсвечены цветом команд на 5с!"), true);
         }
     }
 
@@ -307,6 +287,9 @@ public class TeamManager {
         double gCenterZ = GasZoneManager.hasCustomCenter ? GasZoneManager.cfgCenterZ
                 : (participants.isEmpty() ? 0.0 : participants.get(0).getZ());
         GulagManager.spawnArenaForMatch(level, gCenterX, gCenterZ, GasZoneManager.cfgStartRadius);
+        if (LootSpawnManager.autoSpawnOnMatchStart) {
+            LootSpawnManager.spawnLootAndShopsInZone(level, gCenterX, gCenterZ, GasZoneManager.cfgStartRadius, null);
+        }
         MATCH_PARTICIPANTS.clear();
         ELIMINATED_SPECTATORS.clear();
         PLAYER_KILLS.clear();
@@ -353,6 +336,39 @@ public class TeamManager {
         if (level != null) broadcastTeams(level);
     }
 
+    public static void giveCash(ServerPlayer player, int stacks) {
+        if (player == null || stacks <= 0) return;
+        ItemStack cash = new ItemStack(ModItems.WARZONE_CASH.get(), stacks);
+        if (!player.getInventory().add(cash)) {
+            player.drop(cash, false);
+        }
+    }
+
+    private static void dropHalfCash(ServerPlayer victim) {
+        if (victim == null) return;
+        int totalCash = 0;
+        for (int i = 0; i < victim.getInventory().getContainerSize(); i++) {
+            ItemStack st = victim.getInventory().getItem(i);
+            if (st.is(ModItems.WARZONE_CASH.get())) totalCash += st.getCount();
+        }
+        int toDrop = totalCash / 2;
+        if (toDrop <= 0) return;
+
+        int left = toDrop;
+        for (int i = 0; i < victim.getInventory().getContainerSize() && left > 0; i++) {
+            ItemStack st = victim.getInventory().getItem(i);
+            if (st.is(ModItems.WARZONE_CASH.get())) {
+                int take = Math.min(left, st.getCount());
+                st.shrink(take);
+                left -= take;
+            }
+        }
+        ItemEntity drop = new ItemEntity(victim.serverLevel(), victim.getX(), victim.getY() + 0.4, victim.getZ(),
+                new ItemStack(ModItems.WARZONE_CASH.get(), toDrop));
+        drop.setPickUpDelay(10);
+        victim.serverLevel().addFreshEntity(drop);
+    }
+
     public static void recordKill(ServerLevel level, UUID killerId, ServerPlayer victim) {
         if (killerId == null || victim == null) return;
         if (killerId.equals(victim.getUUID())) return;
@@ -367,8 +383,10 @@ public class TeamManager {
         PLAYER_KILLS.put(killerId, newKills);
 
         if (killer != null) {
+            giveCash(killer, 3); // +$300 награда за убийство вражеского игрока!
+            killer.playNotifySound(ModSounds.BUY_CONFIRM.get(), SoundSource.PLAYERS, 0.85F, 1.25F);
             killer.displayClientMessage(Component.literal(
-                    "§e[☠ УБИЙСТВО] §f" + victim.getGameProfile().getName() + "  §7(Всего киллов: §a" + newKills + "§7)"), true);
+                    "§e[☠ УБИЙСТВО] §f" + victim.getGameProfile().getName() + " §a+$300  §7(Киллов: §a" + newKills + "§7)"), true);
         }
         broadcastTeams(level);
     }
@@ -384,6 +402,8 @@ public class TeamManager {
         if (killerId != null) {
             recordKill(level, killerId, dead);
         }
+        // С убитого игрока выпадает 50% его налички (чтобы победитель мог залутать врага!)
+        dropHalfCash(dead);
 
         if (!matchActive || victoryTriggered) {
             broadcastTeams(level);
@@ -647,9 +667,6 @@ public class TeamManager {
 
         if (teamRevealActiveTicks > 0) {
             teamRevealActiveTicks--;
-            if (teamRevealActiveTicks % 4 == 0) {
-                broadcastRevealPositions(activeMatchLevel, teamRevealActiveTicks);
-            }
             return;
         }
 
@@ -665,6 +682,7 @@ public class TeamManager {
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
+        syncScoreboardColor(sp.serverLevel(), sp, getTeam(sp.getUUID()));
         if (!isEliminatedSpectator(sp.getUUID())) return;
 
         ServerLevel level = sp.serverLevel();

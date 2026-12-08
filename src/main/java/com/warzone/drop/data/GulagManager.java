@@ -855,7 +855,7 @@ public class GulagManager {
 
         if (winner != null) {
             releaseWinnerToSky(sl, winner,
-                    "§a§l[ПОБЕДА В ГУЛАГЕ!] §fВаш лут полностью возвращён — высадка на парашюте!");
+                    "§a§l[ПОБЕДА В ГУЛАГЕ!] §fЛут возвращён + §a+$300 §f— высадка на парашюте!");
             for (ServerPlayer sp : sl.players()) {
                 sp.displayClientMessage(Component.literal(
                         "§a[ГУЛАГ] §e" + winner.getGameProfile().getName() + " §fвыиграл ГУЛАГ и возвращается в бой!"), false);
@@ -884,6 +884,7 @@ public class GulagManager {
 
         if (!isTest) {
             TeamManager.grantGulagVictoryLife(sl, winner);
+            TeamManager.giveCash(winner, 3); // +$300 награда за победу в ГУЛАГе!
         }
 
         // 2. Высадка высоко в небе внутри безопасной зоны с АВТО-ПАРАШЮТОМ!

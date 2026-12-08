@@ -89,13 +89,17 @@ public class GulagControlScreen extends Screen {
             rebuildMap();
         }).bounds(mapX, mapY + mapSize + 24, mapSize, 17).build());
 
-        // Быстрые вкладки к Высадке и Зоне
-        this.addRenderableWidget(Button.builder(Component.literal("§e✈ Высадка"), b ->
+        // Быстрые вкладки к Высадке, Зоне и Луту/Магазинам
+        int tabW = 50;
+        this.addRenderableWidget(Button.builder(Component.literal("§e✈ Выс."), b ->
                 Minecraft.getInstance().setScreen(new FlightControlScreen(origin)))
-                .bounds(mapX, mapY + mapSize + 45, mapSize / 2 - 2, 17).build());
+                .bounds(mapX, mapY + mapSize + 45, tabW, 17).build());
         this.addRenderableWidget(Button.builder(Component.literal("§2☢ Зона"), b ->
                 Minecraft.getInstance().setScreen(new ZoneControlScreen(origin)))
-                .bounds(mapX + mapSize / 2 + 2, mapY + mapSize + 45, mapSize / 2 - 2, 17).build());
+                .bounds(mapX + tabW + 2, mapY + mapSize + 45, tabW, 17).build());
+        this.addRenderableWidget(Button.builder(Component.literal("§6🛒 Лут"), b ->
+                Minecraft.getInstance().setScreen(new LootControlScreen(origin)))
+                .bounds(mapX + (tabW + 2) * 2, mapY + mapSize + 45, tabW, 17).build());
 
         // Правая колонка настроек
         int rx = mapX + mapSize + 12;

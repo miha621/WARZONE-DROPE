@@ -114,13 +114,17 @@ public class FlightControlScreen extends Screen {
             b.setMessage(getChuteLabel());
         }).bounds(rx + halfW + 4, panelTop + 154, halfW, 17).build());
 
-        // Вкладки: Газовая зона + Команды
+        // Вкладки: Газовая зона + Команды + Лут/Магазины
+        int thirdW = (rw - 6) / 3;
         this.addRenderableWidget(Button.builder(Component.literal("§2☢ Зона"), b ->
                 Minecraft.getInstance().setScreen(new ZoneControlScreen(centerPos)))
-                .bounds(rx, panelTop + 175, halfW, 18).build());
+                .bounds(rx, panelTop + 175, thirdW, 18).build());
         this.addRenderableWidget(Button.builder(Component.literal("§b★ Команды"), b ->
                 Minecraft.getInstance().setScreen(new TeamControlScreen(centerPos)))
-                .bounds(rx + halfW + 4, panelTop + 175, halfW, 18).build());
+                .bounds(rx + thirdW + 3, panelTop + 175, thirdW, 18).build());
+        this.addRenderableWidget(Button.builder(Component.literal("§6🛒 Лут/Маг"), b ->
+                Minecraft.getInstance().setScreen(new LootControlScreen(centerPos)))
+                .bounds(rx + (thirdW + 3) * 2, panelTop + 175, rw - (thirdW + 3) * 2, 18).build());
 
         // СТАРТ ИГРЫ
         this.addRenderableWidget(Button.builder(Component.literal("§a▶ СТАРТ ИГРЫ (ВЫСАДКА)"), b -> {

@@ -64,6 +64,30 @@ public class ClientDropState {
     public static double gulagBossMaxHp = 120.0D;
     public static boolean gulagBossInfiniteHp = false;
 
+    // Авто-спавн станций покупок и ящиков лута (примитивные массивы — 0 аллокаций в кадр!)
+    public static boolean lootAutoSpawn = true;
+    public static int lootBuyStationCount = 4;
+    public static int lootSupplyBoxCount = 24;
+    public static int lootLegendaryPct = 20;
+    public static int[] lootShopXs = new int[0];
+    public static int[] lootShopZs = new int[0];
+    public static int[] lootBoxXs = new int[0];
+    public static int[] lootBoxZs = new int[0];
+    public static boolean[] lootBoxLeg = new boolean[0];
+
+    public static void updateLootMap(boolean autoSpawn, int shopCnt, int boxCnt, int legPct,
+                                     int[] sx, int[] sz, int[] bx, int[] bz, boolean[] bLeg) {
+        lootAutoSpawn = autoSpawn;
+        lootBuyStationCount = shopCnt;
+        lootSupplyBoxCount = boxCnt;
+        lootLegendaryPct = legPct;
+        lootShopXs = sx;
+        lootShopZs = sz;
+        lootBoxXs = bx;
+        lootBoxZs = bz;
+        lootBoxLeg = bLeg;
+    }
+
     public static boolean isPointInsideGulag(double x, double y, double z) {
         if (gulagState != GulagManager.GSTATE_NONE) {
             double dx = Math.abs(x - gulagArenaX);
@@ -395,5 +419,10 @@ public class ClientDropState {
         gulagTimerTicks = 0;
         gulagIntroElapsed = 0.0F;
         gulagMapBuilt = false;
+        lootShopXs = new int[0];
+        lootShopZs = new int[0];
+        lootBoxXs = new int[0];
+        lootBoxZs = new int[0];
+        lootBoxLeg = new boolean[0];
     }
 }

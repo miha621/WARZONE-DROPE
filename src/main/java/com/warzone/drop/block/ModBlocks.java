@@ -23,6 +23,9 @@ public class ModBlocks {
     public static final RegistryObject<Block> GULAG_CONSOLE =
             BLOCKS.register("gulag_console", GulagConsoleBlock::new);
 
+    public static final RegistryObject<Block> SUPPLY_BOX =
+            BLOCKS.register("supply_box", SupplyBoxBlock::new);
+
     public static void register(IEventBus bus) {
         BLOCKS.register(bus);
     }

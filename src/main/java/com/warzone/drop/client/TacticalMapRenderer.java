@@ -230,6 +230,25 @@ public class TacticalMapRenderer {
             }
         }
 
+        // Станции покупок (бирюзовый значок $) и неоткрытые ящики лута (синие/золотые точки)
+        for (int i = 0; i < ClientDropState.lootBoxXs.length; i++) {
+            int bx = worldToPx(ClientDropState.lootBoxXs[i], viewCenterX, viewRadius, mapX, mapSize);
+            int by = worldToPx(ClientDropState.lootBoxZs[i], viewCenterZ, viewRadius, mapY, mapSize);
+            if (isInside(bx, by, mapX, mapY, mapSize)) {
+                boolean leg = i < ClientDropState.lootBoxLeg.length && ClientDropState.lootBoxLeg[i];
+                g.fill(bx - 1, by - 1, bx + 2, by + 2, leg ? 0xFFFFC838 : 0xFF38A4FF);
+            }
+        }
+        for (int i = 0; i < ClientDropState.lootShopXs.length; i++) {
+            int sx = worldToPx(ClientDropState.lootShopXs[i], viewCenterX, viewRadius, mapX, mapSize);
+            int sy = worldToPx(ClientDropState.lootShopZs[i], viewCenterZ, viewRadius, mapY, mapSize);
+            if (isInside(sx, sy, mapX, mapY, mapSize)) {
+                g.fill(sx - 3, sy - 3, sx + 4, sy + 4, 0xDD0A2430);
+                g.renderOutline(sx - 3, sy - 3, 7, 7, 0xFF38E8FF);
+                g.fill(sx - 1, sy - 1, sx + 2, sy + 2, 0xFF68FF88);
+            }
+        }
+
         // Активные тактические метки Ping (Z)
         for (ClientDropState.TacticalPing ping : ClientDropState.ACTIVE_PINGS) {
             int px = worldToPx(ping.x, viewCenterX, viewRadius, mapX, mapSize);

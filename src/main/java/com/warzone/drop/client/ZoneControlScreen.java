@@ -84,12 +84,16 @@ public class ZoneControlScreen extends Screen {
             rebuildMap();
         }).bounds(mapX, mapY + mapSize + 25, mapSize, 17).build());
 
-        this.addRenderableWidget(Button.builder(Component.literal("§e✈ Высадка"), b ->
+        int tabW = 50;
+        this.addRenderableWidget(Button.builder(Component.literal("§e✈ Выс."), b ->
                 Minecraft.getInstance().setScreen(new FlightControlScreen(origin)))
-                .bounds(mapX, mapY + mapSize + 46, mapSize / 2 - 2, 17).build());
-        this.addRenderableWidget(Button.builder(Component.literal("§b★ Команды"), b ->
+                .bounds(mapX, mapY + mapSize + 46, tabW, 17).build());
+        this.addRenderableWidget(Button.builder(Component.literal("§b★ Ком."), b ->
                 Minecraft.getInstance().setScreen(new TeamControlScreen(origin)))
-                .bounds(mapX + mapSize / 2 + 2, mapY + mapSize + 46, mapSize / 2 - 2, 17).build());
+                .bounds(mapX + tabW + 2, mapY + mapSize + 46, tabW, 17).build());
+        this.addRenderableWidget(Button.builder(Component.literal("§6🛒 Лут"), b ->
+                Minecraft.getInstance().setScreen(new LootControlScreen(origin)))
+                .bounds(mapX + (tabW + 2) * 2, mapY + mapSize + 46, tabW, 17).build());
 
         // Правая колонка параметров
         this.radiusBox      = makeBox(rx + rw - fieldW, panelTop + 26, fieldW, String.valueOf((int) startRadius));
