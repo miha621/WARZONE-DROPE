@@ -17,7 +17,7 @@ public class ModMessages {
     public static void register() {
         SimpleChannel net = NetworkRegistry.ChannelBuilder
                 .named(new ResourceLocation(WarzoneDropMod.MOD_ID, "messages"))
-                .networkProtocolVersion(() -> "3.3")
+                .networkProtocolVersion(() -> "3.6")
                 .clientAcceptedVersions(s -> true)
                 .serverAcceptedVersions(s -> true)
                 .simpleChannel();
@@ -50,6 +50,8 @@ public class ModMessages {
                 .decoder(ConfigureGulagC2SPacket::new).encoder(ConfigureGulagC2SPacket::toBytes).consumerMainThread(ConfigureGulagC2SPacket::handle).add();
         net.messageBuilder(ActivateUavC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
                 .decoder(ActivateUavC2SPacket::new).encoder(ActivateUavC2SPacket::toBytes).consumerMainThread(ActivateUavC2SPacket::handle).add();
+        net.messageBuilder(ConfigureLootC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
+                .decoder(ConfigureLootC2SPacket::new).encoder(ConfigureLootC2SPacket::toBytes).consumerMainThread(ConfigureLootC2SPacket::handle).add();
 
         net.messageBuilder(SyncPlayerDropStateS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
                 .decoder(SyncPlayerDropStateS2CPacket::new).encoder(SyncPlayerDropStateS2CPacket::toBytes).consumerMainThread(SyncPlayerDropStateS2CPacket::handle).add();
@@ -75,6 +77,8 @@ public class ModMessages {
                 .decoder(SyncGulagStateS2CPacket::new).encoder(SyncGulagStateS2CPacket::toBytes).consumerMainThread(SyncGulagStateS2CPacket::handle).add();
         net.messageBuilder(PlayCutsceneSoundS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
                 .decoder(PlayCutsceneSoundS2CPacket::new).encoder(PlayCutsceneSoundS2CPacket::toBytes).consumerMainThread(PlayCutsceneSoundS2CPacket::handle).add();
+        net.messageBuilder(SyncLootMapS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(SyncLootMapS2CPacket::new).encoder(SyncLootMapS2CPacket::toBytes).consumerMainThread(SyncLootMapS2CPacket::handle).add();
     }
 
     public static <MSG> void sendToServer(MSG msg) { if (INSTANCE != null) INSTANCE.sendToServer(msg); }

@@ -31,6 +31,12 @@ public class ModItems {
             ITEMS.register("gulag_console", () -> new BlockItem(ModBlocks.GULAG_CONSOLE.get(),
                     new Item.Properties().rarity(Rarity.RARE)));
 
+    public static final RegistryObject<Item> SUPPLY_BOX_ITEM =
+            ITEMS.register("supply_box", () -> new SupplyBoxItem(ModBlocks.SUPPLY_BOX.get(), false));
+
+    public static final RegistryObject<Item> SUPPLY_BOX_GOLD_ITEM =
+            ITEMS.register("supply_box_gold", () -> new SupplyBoxItem(ModBlocks.SUPPLY_BOX.get(), true));
+
     public static final RegistryObject<Item> DROP_TABLET =
             ITEMS.register("drop_tablet", DropTabletItem::new);
 

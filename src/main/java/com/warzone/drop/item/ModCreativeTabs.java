@@ -27,6 +27,8 @@ public class ModCreativeTabs {
                         output.accept(ModItems.ZONE_GENERATOR_ITEM.get());
                         output.accept(ModItems.GULAG_CONSOLE_ITEM.get());
                         output.accept(ModItems.BUY_STATION_ITEM.get());
+                        output.accept(ModItems.SUPPLY_BOX_ITEM.get());
+                        output.accept(ModItems.SUPPLY_BOX_GOLD_ITEM.get());
 
                         // Тактический планшет и снаряжение
                         output.accept(ModItems.DROP_TABLET.get());
