@@ -60,5 +60,8 @@
   "item.warzonedrop.zik_helmet": "Шлем «Зик»",
   "item.warzonedrop.zik_chestplate": "Бронежилет «Зик»",
   "item.warzonedrop.zik_leggings": "Штаны «Зик»",
-  "item.warzonedrop.zik_boots": "Ботинки «Зик»"
+  "item.warzonedrop.zik_boots": "Ботинки «Зик»",
+  "block.warzonedrop.supply_box": "Тактический ящик лута (Синий)",
+  "item.warzonedrop.supply_box": "Тактический ящик лута (Синий)",
+  "item.warzonedrop.supply_box_gold": "Легендарный ящик лута (Золотой)"
 }

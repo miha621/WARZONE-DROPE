@@ -60,5 +60,8 @@
   "item.warzonedrop.zik_helmet": "Zik Defender Helmet",
   "item.warzonedrop.zik_chestplate": "Zik Defender Vest",
   "item.warzonedrop.zik_leggings": "Zik Defender Pants",
-  "item.warzonedrop.zik_boots": "Zik Defender Boots"
+  "item.warzonedrop.zik_boots": "Zik Defender Boots",
+  "block.warzonedrop.supply_box": "Warzone Supply Box (Blue)",
+  "item.warzonedrop.supply_box": "Warzone Supply Box (Blue)",
+  "item.warzonedrop.supply_box_gold": "Legendary Supply Box (Gold)"
 }
