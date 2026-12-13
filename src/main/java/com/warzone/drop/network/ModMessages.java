@@ -17,7 +17,7 @@ public class ModMessages {
     public static void register() {
         SimpleChannel net = NetworkRegistry.ChannelBuilder
                 .named(new ResourceLocation(WarzoneDropMod.MOD_ID, "messages"))
-                .networkProtocolVersion(() -> "3.6")
+                .networkProtocolVersion(() -> "3.7")
                 .clientAcceptedVersions(s -> true)
                 .serverAcceptedVersions(s -> true)
                 .simpleChannel();
@@ -36,8 +36,6 @@ public class ModMessages {
                 .decoder(ConfigureZoneC2SPacket::new).encoder(ConfigureZoneC2SPacket::toBytes).consumerMainThread(ConfigureZoneC2SPacket::handle).add();
         net.messageBuilder(BuyItemC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
                 .decoder(BuyItemC2SPacket::new).encoder(BuyItemC2SPacket::toBytes).consumerMainThread(BuyItemC2SPacket::handle).add();
-        net.messageBuilder(PlacePingC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
-                .decoder(PlacePingC2SPacket::new).encoder(PlacePingC2SPacket::toBytes).consumerMainThread(PlacePingC2SPacket::handle).add();
         net.messageBuilder(SelfReviveC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
                 .decoder(SelfReviveC2SPacket::new).encoder(SelfReviveC2SPacket::toBytes).consumerMainThread(SelfReviveC2SPacket::handle).add();
         net.messageBuilder(ReviveAllyC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
@@ -61,8 +59,6 @@ public class ModMessages {
                 .decoder(SyncPlayerWarzoneHudS2CPacket::new).encoder(SyncPlayerWarzoneHudS2CPacket::toBytes).consumerMainThread(SyncPlayerWarzoneHudS2CPacket::handle).add();
         net.messageBuilder(SyncUavContactsS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
                 .decoder(SyncUavContactsS2CPacket::new).encoder(SyncUavContactsS2CPacket::toBytes).consumerMainThread(SyncUavContactsS2CPacket::handle).add();
-        net.messageBuilder(SyncPingS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
-                .decoder(SyncPingS2CPacket::new).encoder(SyncPingS2CPacket::toBytes).consumerMainThread(SyncPingS2CPacket::handle).add();
         net.messageBuilder(SyncGasMaskAnimS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)
                 .decoder(SyncGasMaskAnimS2CPacket::new).encoder(SyncGasMaskAnimS2CPacket::toBytes).consumerMainThread(SyncGasMaskAnimS2CPacket::handle).add();
         net.messageBuilder(SyncDownedStateS2CPacket.class, id(), NetworkDirection.PLAY_TO_CLIENT)

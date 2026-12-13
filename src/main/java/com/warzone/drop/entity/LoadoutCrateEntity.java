@@ -1,6 +1,5 @@
 package com.warzone.drop.entity;
 
-import com.warzone.drop.item.GasMaskItem;
 import com.warzone.drop.item.ModItems;
 import com.warzone.drop.sound.ModSounds;
 import net.minecraft.core.particles.DustParticleOptions;
@@ -104,15 +103,7 @@ public class LoadoutCrateEntity extends Entity {
                 sp.displayClientMessage(Component.literal("§7Вы уже забрали комплект из этого ящика снабжения."), true);
                 return InteractionResult.SUCCESS;
             }
-            // Выдаём тактический комплект Warzone
-            boolean hasMask = false;
-            for (int i = 0; i < sp.getInventory().getContainerSize(); i++) {
-                if (sp.getInventory().getItem(i).is(ModItems.GAS_MASK.get())) {
-                    hasMask = true;
-                    break;
-                }
-            }
-            if (!hasMask) giveOrDrop(sp, GasMaskItem.createFreshMask());
+            // Выдаём тактический комплект Warzone (без противогаза и без шприцов — фильтры ровно 2 шт.!)
             giveOrDrop(sp, new ItemStack(ModItems.GAS_FILTER.get(), 2));
             giveOrDrop(sp, new ItemStack(ModItems.ARMOR_PLATE.get(), 3));
             giveOrDrop(sp, new ItemStack(ModItems.UAV_TABLET.get(), 1));

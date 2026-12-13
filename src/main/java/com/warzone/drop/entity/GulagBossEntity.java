@@ -237,5 +237,8 @@ public class GulagBossEntity extends Monster {
     protected SoundEvent getDeathSound() { return SoundEvents.VINDICATOR_DEATH; }
 
     @Override
+    protected boolean shouldDespawnInPeaceful() { return false; }
+
+    @Override
     public boolean removeWhenFarAway(double distSq) { return false; }
 }
