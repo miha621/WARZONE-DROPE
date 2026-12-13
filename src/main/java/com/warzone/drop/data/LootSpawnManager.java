@@ -279,7 +279,28 @@ public class LootSpawnManager {
                 sx, sz, bx, bz, bLeg);
     }
 
+    private static void pruneInvalidEntries(ServerLevel sl) {
+        if (sl == null) return;
+        for (int i = SPAWNED_SHOPS.size() - 1; i >= 0; i--) {
+            BlockPos p = SPAWNED_SHOPS.get(i);
+            if (sl.isLoaded(p) && !sl.getBlockState(p).is(ModBlocks.BUY_STATION.get())) {
+                SPAWNED_SHOPS.remove(i);
+            }
+        }
+        for (int i = SPAWNED_BOXES.size() - 1; i >= 0; i--) {
+            BlockPos p = SPAWNED_BOXES.get(i);
+            if (sl.isLoaded(p)) {
+                BlockState st = sl.getBlockState(p);
+                if (!st.is(ModBlocks.SUPPLY_BOX.get()) || st.getValue(SupplyBoxBlock.OPENED)) {
+                    SPAWNED_BOXES.remove(i);
+                    SPAWNED_BOX_LEGENDARY.remove(i);
+                }
+            }
+        }
+    }
+
     public static void broadcastLootMap(ServerLevel sl) {
+        pruneInvalidEntries(sl);
         SyncLootMapS2CPacket pkt = buildPacket();
         for (ServerPlayer sp : sl.players()) {
             ModMessages.sendToPlayer(pkt, sp);
