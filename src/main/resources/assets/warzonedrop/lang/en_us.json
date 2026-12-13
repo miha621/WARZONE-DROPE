@@ -18,7 +18,6 @@
   "entity.warzonedrop.loadout_crate": "Loadout Supply Crate",
   "entity.warzonedrop.cutscene_camera": "Cutscene Camera",
   "key.category.warzonedrop": "Warzone Drop & Tactics",
-  "key.warzonedrop.ping": "Place Tactical Ping",
   "subtitle.warzonedrop.engine_roar": "C-130 Engines Roaring",
   "subtitle.warzonedrop.prop_pulse": "Turboprop Hum",
   "subtitle.warzonedrop.ramp_open": "Cargo Ramp Lowering",
@@ -63,5 +62,6 @@
   "item.warzonedrop.zik_boots": "Zik Defender Boots",
   "block.warzonedrop.supply_box": "Warzone Supply Box (Blue)",
   "item.warzonedrop.supply_box": "Warzone Supply Box (Blue)",
-  "item.warzonedrop.supply_box_gold": "Legendary Supply Box (Gold)"
+  "item.warzonedrop.supply_box_gold": "Legendary Supply Box (Gold)",
+  "key.warzonedrop.watch_inspect": "Inspect Tactical Wristwatch (Toggle)"
 }

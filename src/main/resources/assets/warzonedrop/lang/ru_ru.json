@@ -18,7 +18,6 @@
   "entity.warzonedrop.loadout_crate": "Ящик снабжения (Loadout)",
   "entity.warzonedrop.cutscene_camera": "Камера катсцены",
   "key.category.warzonedrop": "Warzone — Высадка и тактика",
-  "key.warzonedrop.ping": "Поставить тактическую метку (Ping)",
   "subtitle.warzonedrop.engine_roar": "Рёв двигателей C-130",
   "subtitle.warzonedrop.prop_pulse": "Гул турбовинтов",
   "subtitle.warzonedrop.ramp_open": "Открытие грузовой рампы",
@@ -63,5 +62,6 @@
   "item.warzonedrop.zik_boots": "Ботинки «Зик»",
   "block.warzonedrop.supply_box": "Тактический ящик лута (Синий)",
   "item.warzonedrop.supply_box": "Тактический ящик лута (Синий)",
-  "item.warzonedrop.supply_box_gold": "Легендарный ящик лута (Золотой)"
+  "item.warzonedrop.supply_box_gold": "Легендарный ящик лута (Золотой)",
+  "key.warzonedrop.watch_inspect": "Осмотр тактического браслета (вкл/выкл)"
 }
