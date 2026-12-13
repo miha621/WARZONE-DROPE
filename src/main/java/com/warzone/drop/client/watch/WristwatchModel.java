@@ -4,7 +4,6 @@ import com.warzone.drop.WarzoneDropMod;
 import com.warzone.drop.client.ClientDropState;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.model.Model;
@@ -30,13 +29,10 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Тактический 3D-браслет на левое запястье (Warzone v3.7.0):
- * - Матовый сине-серый корпус с 4 вертикальными прорезями справа, кнопкой слева, ремешком и звеньями.
- * - Живой бирюзовый LCD-дисплей:
- *   • Сверху: пиксельное зелёное сердце + количество ЖИЗНЕЙ игрока (вместо полоски ХП).
- *   • Ниже: сколько команд осталось (без личного счёта!).
- *   • Справа: никнейм игрока и кто в команде.
- *   • Внизу: номер текущей фазы зоны + зелёная полоса прогресса.
+ * Тактический 3D-браслет на левое запястье (Warzone v3.7.1):
+ * - Матовый сине-серый корпус с 4 вертикальными прорезями справа, кнопкой слева, ремешком и застёжкой.
+ * - Чёткое Z-разделение слоёв (корпус -> бирюзовый фон -> графика -> текст): НОЛЬ мерцания (Z-fighting)!
+ * - Все трансформации с положительным детерминантом (+1): текст читается идеально чётко и не отсекается!
  */
 public class WristwatchModel extends Model {
     public static final ResourceLocation TEXTURE =
@@ -57,7 +53,7 @@ public class WristwatchModel extends Model {
         MeshDefinition mesh = new MeshDefinition();
         PartDefinition root = mesh.getRoot();
 
-        // Ремешок вокруг левого запястья
+        // Плотный чёрный ремешок, обхватывающий левое запястье вокруг оси Y руки
         PartDefinition strap = root.addOrReplaceChild("strap_group",
                 CubeListBuilder.create()
                         .texOffs(0, 10).addBox(-2.5F, -1.5F, -2.5F, 5, 3, 5, new CubeDeformation(-0.10F)),
@@ -69,7 +65,7 @@ public class WristwatchModel extends Model {
                 CubeListBuilder.create().texOffs(22, 10).addBox(-1.0F, -0.5F, -1.0F, 2, 1, 2, new CubeDeformation(-0.08F)),
                 PartPose.offsetAndRotation(2.15F, 1.95F, -0.6F, 0.0F, 0.35F, 0.35F));
 
-        // Корпус браслета (-Z = передняя грань с экраном и 4 прорезями справа)
+        // Корпус браслета (-Z = передняя грань с экраном и 4 прорезями справа, +X = право, +Y = низ)
         PartDefinition unit = root.addOrReplaceChild("watch_unit",
                 CubeListBuilder.create()
                         .texOffs(0, 0).addBox(-5.0F, -3.0F, -1.0F, 10, 6, 2, new CubeDeformation(0.0F)),
@@ -87,50 +83,61 @@ public class WristwatchModel extends Model {
         return LayerDefinition.create(mesh, 64, 64);
     }
 
+    /**
+     * Отрисовка ремешка вокруг левого запястья (в локальных координатах руки).
+     */
+    public void renderStrapOnly(PoseStack ps, MultiBufferSource buffer, int packedLight) {
+        VertexConsumer vc = buffer.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
+        this.strapGroup.render(ps, vc, packedLight, OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, 1.0F);
+    }
+
+    /**
+     * Отрисовка браслета на левом запястье в 3-м лице.
+     */
     public void renderOnWristThirdPerson(PoseStack ps, MultiBufferSource buffer, int packedLight) {
         VertexConsumer vc = buffer.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
         this.strapGroup.render(ps, vc, packedLight, OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, 1.0F);
 
         ps.pushPose();
-        ps.translate(0.0F, 0.0F, -0.155F);
-        ps.scale(0.46F, 0.46F, 0.46F);
+        ps.translate(0.0F, 0.0F, -0.145F);
+        ps.scale(0.45F, 0.45F, 0.45F);
         this.watchUnit.render(ps, vc, packedLight, OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, 1.0F);
         ps.popPose();
     }
 
-    public void renderFirstPersonWithLiveScreen(PoseStack ps, MultiBufferSource buffer, int packedLight,
-                                                Player player, float screenAlpha) {
+    /**
+     * Отрисовка самого корпуса браслета + живого LCD-экрана в пространстве watch_unit
+     * (где +X = право, +Y = низ, -Z = прямо на камеру после RotX(180) в WristwatchAnimHandler!).
+     */
+    public void renderWatchUnitWithLiveScreen(PoseStack ps, MultiBufferSource buffer, int packedLight,
+                                              Player player, float screenAlpha) {
         VertexConsumer vc = buffer.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
-
-        ps.pushPose();
-        this.strapGroup.render(ps, vc, packedLight, OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, 1.0F);
-        ps.popPose();
-
-        ps.pushPose();
-        ps.translate(0.0F, 0.0F, -0.175F);
-        ps.scale(0.58F, 0.58F, 0.58F);
         this.watchUnit.render(ps, vc, packedLight, OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, 1.0F);
 
         if (screenAlpha > 0.05F && player != null) {
             renderLiveLcd(ps, buffer, player, screenAlpha);
         }
-        ps.popPose();
     }
 
+    /**
+     * Живой бирюзовый LCD-дисплей (в координатах watch_unit: +X право, +Y вниз, -Z к камере):
+     * - z = 0.0F   : бирюзовый фон экрана и тёмная окантовка (на -0.0695F — далеко перед корпусом -0.0625F!)
+     * - z = -1.2F  : зелёное пиксельное сердце, сегменты ЖИЗНЕЙ, зелёная черта, полоса фазы (НОЛЬ мерцания!)
+     * - z = -2.4F  : весь текст (чёткий, яркий, 100% впереди фона и с правильной лицевой ориентацией!)
+     */
     private void renderLiveLcd(PoseStack ps, MultiBufferSource buffer, Player player, float alpha) {
         Minecraft mc = Minecraft.getInstance();
         Font font = mc.font;
 
         ps.pushPose();
-        // Экран расположен слева/по центру передней панели (-Z), оставляя справа 4 прорези динамика!
-        // Корпус: X in [-5..+5]/16 = [-0.3125..+0.3125], Y in [-3..+3]/16 = [-0.1875..+0.1875]
-        // При повороте Y=180 ось -X становится +X на экране -> сдвиг центра экрана по X = -0.058F
-        ps.translate(-0.058F, 0.0F, -0.065F);
-        ps.mulPose(Axis.YP.rotationDegrees(180.0F));
+        // Окно дисплея на текстуре: X in [-4.5..+2.5]/16 (центр -1.0/16 = -0.0625F, ширина 7.0/16 = 0.4375F),
+        // Y in [-2.5..+2.25]/16 (центр -0.125/16 = -0.0078F, высота 4.75/16 = 0.2968F).
+        // Выносим на -0.0695F (на 7 мм перед гранью корпуса -0.0625F -> полностью исключает Z-fighting с корпусом!)
+        ps.translate(-0.0625F, -0.004F, -0.0695F);
 
         float screenW = 140.0F;
-        float screenH = 96.0F;
-        float scale = 0.436F / screenW;
+        float screenH = 95.0F;
+        float scale = 0.434F / screenW;
         ps.scale(scale, scale, scale);
         ps.translate(-screenW * 0.5F, -screenH * 0.5F, 0.0F);
 
@@ -138,20 +145,22 @@ public class WristwatchModel extends Model {
         VertexConsumer quadBuf = buffer.getBuffer(RenderType.text(WHITE_TEX));
         int aInt = Mth.clamp((int) (255 * alpha), 0, 255);
 
-        // Бирюзовый LCD-фон + рамка глубины
-        fillRect(quadBuf, mat, 0, 0, screenW, screenH, 0xFF2E7994, aInt);
-        fillRect(quadBuf, mat, 0, 0, screenW, 2, 0xFF1A4658, aInt);
-        fillRect(quadBuf, mat, 0, screenH - 2, screenW, 2, 0xFF1A4658, aInt);
-        fillRect(quadBuf, mat, 0, 0, 2, screenH, 0xFF1A4658, aInt);
-        fillRect(quadBuf, mat, screenW - 2, 0, 2, screenH, 0xFF1A4658, aInt);
+        // --- СЛОЙ 0 (z = 0.0F): Бирюзовый светящийся LCD-фон ---
+        fillRect(quadBuf, mat, 0, 0, screenW, screenH, 0.0F, 0xFF2D7893, aInt);
+        // Тонкая тёмная рамка глубины (чуть впереди фона на z = -0.4F)
+        fillRect(quadBuf, mat, 0, 0, screenW, 2.2F, -0.4F, 0xFF194557, aInt);
+        fillRect(quadBuf, mat, 0, screenH - 2.2F, screenW, 2.2F, -0.4F, 0xFF194557, aInt);
+        fillRect(quadBuf, mat, 0, 0, 2.2F, screenH, -0.4F, 0xFF194557, aInt);
+        fillRect(quadBuf, mat, screenW - 2.2F, 0, 2.2F, screenH, -0.4F, 0xFF194557, aInt);
 
+        // --- ДАННЫЕ ИЗ ClientDropState ---
         UUID myId = player.getUUID();
         int maxLives = Math.max(1, ClientDropState.maxLivesPerPlayer);
         int curLives = ClientDropState.isEliminatedSpectator(myId) ? 0 : Mth.clamp(ClientDropState.getPlayerLives(myId), 0, maxLives);
         int teamsLeft = ClientDropState.getAliveTeamsCount();
         int myTeam = ClientDropState.getPlayerTeam(myId);
         String myNick = player.getGameProfile().getName();
-        if (myNick.length() > 14) myNick = myNick.substring(0, 14);
+        if (myNick.length() > 15) myNick = myNick.substring(0, 15);
 
         List<String> mates = new ArrayList<>();
         if (myTeam > 0) {
@@ -165,10 +174,12 @@ public class WristwatchModel extends Model {
             }
         }
 
-        // 1. ВЕРХ: Зелёное пиксельное сердце + КОЛИЧЕСТВО ЖИЗНЕЙ (вместо ХП!)
+        // --- СЛОЙ 1 (z = -1.2F): Пиксельное сердце, сегменты ЖИЗНЕЙ, зелёные полосы ---
+        float uiZ = -1.2F;
         int greenCol = (curLives <= 1) ? 0xFFFF5248 : 0xFF62F04E;
-        int dimSlotCol = 0xFF1B4B5C;
-        drawPixelHeart(quadBuf, mat, 6.0F, 6.0F, 2.2F, greenCol, aInt);
+        int dimSlotCol = 0xFF1A495A;
+
+        drawPixelHeart(quadBuf, mat, 6.0F, 6.0F, 2.2F, uiZ, greenCol, aInt);
 
         float barX = 24.0F;
         float barY = 7.5F;
@@ -180,23 +191,42 @@ public class WristwatchModel extends Model {
         for (int i = 0; i < slots; i++) {
             float sx = barX + i * (segW + gap);
             boolean filled = (maxLives <= 10) ? (i < curLives) : (i < Math.round((curLives / (float) maxLives) * slots));
-            fillRect(quadBuf, mat, sx, barY, segW, barH, filled ? greenCol : dimSlotCol, aInt);
+            fillRect(quadBuf, mat, sx, barY, segW, barH, uiZ, filled ? greenCol : dimSlotCol, aInt);
         }
-        drawLcdText(font, ps, buffer, curLives + "/" + maxLives, 106.0F, 8.0F, 0.90F, greenCol, aInt);
 
-        // 2. ОСТАЛОСЬ КОМАНД (личный счёт полностью убран!)
-        drawLcdText(font, ps, buffer, "ОСТАЛОСЬ КОМАНД: " + teamsLeft, 6.0F, 24.0F, 0.88F, 0xFFEAF8FF, aInt);
-        fillRect(quadBuf, mat, 6.0F, 34.5F, 86.0F, 2.2F, 0xFF62F04E, aInt);
+        // Зелёная полоса под счётчиком команд (без личного счёта!)
+        fillRect(quadBuf, mat, 6.0F, 34.5F, 92.0F, 2.2F, uiZ, 0xFF62F04E, aInt);
 
-        // 3. ПРАВЫЙ БЛОК: Никнейм и состав команды
+        // Нижняя зелёная полоса прогресса фазы
+        float pBarW = 128.0F;
+        fillRect(quadBuf, mat, 6.0F, 85.5F, pBarW, 3.2F, uiZ, dimSlotCol, aInt);
+        float pFrac = ClientDropState.zoneActive
+                ? Mth.clamp(ClientDropState.zoneStage / (float) Math.max(1, ClientDropState.zoneTotalStages), 0.10F, 1.0F)
+                : 0.15F;
+        fillRect(quadBuf, mat, 6.0F, 85.5F, pBarW * pFrac, 3.2F, -1.6F, 0xFF62F04E, aInt);
+
+        // --- СЛОЙ 2 (z = -2.4F): ВЕСЬ ТЕКСТ (100% перед фоном и графикой!) ---
+        float txtZ = -2.4F;
+
+        // 1) Счётчик жизней справа от полоски: "5/5"
+        String livesTxt = curLives + "/" + maxLives;
+        float livesScale = fitScale(font, livesTxt, 0.92F, 28.0F);
+        drawLcdText(font, ps, buffer, livesTxt, 106.0F, 8.0F, txtZ, livesScale, greenCol, aInt);
+
+        // 2) ОСТАЛОСЬ КОМАНД (личный счёт полностью убран!)
+        String teamsTxt = "ОСТАЛОСЬ КОМАНД: " + teamsLeft;
+        float teamsScale = fitScale(font, teamsTxt, 0.88F, screenW - 12.0F);
+        drawLcdText(font, ps, buffer, teamsTxt, 6.0F, 23.5F, txtZ, teamsScale, 0xFFEAF8FF, aInt);
+
+        // 3) Справа: Команда + Никнейм + Список напарников
         String teamHeader = (myTeam > 0) ? ("КОМАНДА #" + myTeam) : "РЕЖИМ: СОЛО";
-        float hdrScale = 0.80F;
+        float hdrScale = fitScale(font, teamHeader, 0.80F, screenW - 12.0F);
         float hdrW = font.width(teamHeader) * hdrScale;
-        drawLcdText(font, ps, buffer, teamHeader, screenW - 6.0F - hdrW, 41.0F, hdrScale, 0xFF9AF4FF, aInt);
+        drawLcdText(font, ps, buffer, teamHeader, screenW - 6.0F - hdrW, 40.5F, txtZ, hdrScale, 0xFF9AF4FF, aInt);
 
-        float nickScale = 0.92F;
+        float nickScale = fitScale(font, myNick, 0.94F, screenW - 12.0F);
         float nickW = font.width(myNick) * nickScale;
-        drawLcdText(font, ps, buffer, myNick, screenW - 6.0F - nickW, 50.5F, nickScale, 0xFFFFFFFF, aInt);
+        drawLcdText(font, ps, buffer, myNick, screenW - 6.0F - nickW, 50.0F, txtZ, nickScale, 0xFFFFFFFF, aInt);
 
         String matesLine;
         if (myTeam <= 0) {
@@ -206,35 +236,31 @@ public class WristwatchModel extends Model {
         } else {
             matesLine = String.join(", ", mates);
         }
-        float mateScale = 0.72F;
+        float mateScale = fitScale(font, matesLine, 0.74F, screenW - 12.0F);
         float mateW = font.width(matesLine) * mateScale;
-        if (mateW > screenW - 12.0F) {
-            mateScale = (screenW - 12.0F) / Math.max(1.0F, font.width(matesLine));
-            mateW = font.width(matesLine) * mateScale;
-        }
-        drawLcdText(font, ps, buffer, matesLine, screenW - 6.0F - mateW, 61.5F, mateScale, 0xFFC6EEF8, aInt);
+        drawLcdText(font, ps, buffer, matesLine, screenW - 6.0F - mateW, 61.0F, txtZ, mateScale, 0xFFC8F0FA, aInt);
 
-        // 4. НИЗ: НОМЕР ФАЗЫ + зелёная полоса
+        // 4) Внизу: НОМЕР ФАЗЫ
         String phaseStr = ClientDropState.zoneActive
                 ? ("НОМЕР ФАЗЫ: " + ClientDropState.zoneStage + " / " + Math.max(1, ClientDropState.zoneTotalStages))
-                : "НОМЕР ФАЗЫ: ОЖИД.";
-        drawLcdText(font, ps, buffer, phaseStr, 6.0F, 75.0F, 0.92F, 0xFFF2FAFF, aInt);
-
-        float pBarW = 128.0F;
-        fillRect(quadBuf, mat, 6.0F, 86.5F, pBarW, 3.0F, dimSlotCol, aInt);
-        float pFrac = ClientDropState.zoneActive
-                ? Mth.clamp(ClientDropState.zoneStage / (float) Math.max(1, ClientDropState.zoneTotalStages), 0.08F, 1.0F)
-                : 0.15F;
-        fillRect(quadBuf, mat, 6.0F, 86.5F, pBarW * pFrac, 3.0F, 0xFF62F04E, aInt);
+                : "НОМЕР ФАЗЫ: 0 / " + Math.max(1, ClientDropState.zoneTotalStages);
+        float phaseScale = fitScale(font, phaseStr, 0.92F, screenW - 12.0F);
+        drawLcdText(font, ps, buffer, phaseStr, 6.0F, 74.0F, txtZ, phaseScale, 0xFFF2FAFF, aInt);
 
         ps.popPose();
     }
 
+    private static float fitScale(Font font, String text, float desired, float maxW) {
+        int rawW = font.width(text);
+        if (rawW <= 0) return desired;
+        return Math.min(desired, maxW / (float) rawW);
+    }
+
     private static void drawLcdText(Font font, PoseStack ps, MultiBufferSource buffer,
-                                    String text, float x, float y, float scale, int rgb, int alpha) {
+                                    String text, float x, float y, float z, float scale, int rgb, int alpha) {
         if (alpha <= 8) return;
         ps.pushPose();
-        ps.translate(x, y, -0.15F);
+        ps.translate(x, y, z);
         ps.scale(scale, scale, 1.0F);
         int argb = (alpha << 24) | (rgb & 0xFFFFFF);
         font.drawInBatch(text, 0.0F, 0.0F, argb, false, ps.last().pose(), buffer,
@@ -242,7 +268,8 @@ public class WristwatchModel extends Model {
         ps.popPose();
     }
 
-    private static void drawPixelHeart(VertexConsumer vc, Matrix4f mat, float ox, float oy, float pxSize, int rgb, int alpha) {
+    private static void drawPixelHeart(VertexConsumer vc, Matrix4f mat, float ox, float oy,
+                                       float pxSize, float z, int rgb, int alpha) {
         String[] rows = {
                 ".##.##.",
                 "#######",
@@ -255,21 +282,22 @@ public class WristwatchModel extends Model {
             String row = rows[r];
             for (int c = 0; c < row.length(); c++) {
                 if (row.charAt(c) == '#') {
-                    fillRect(vc, mat, ox + c * pxSize, oy + r * pxSize, pxSize + 0.05F, pxSize + 0.05F, rgb, alpha);
+                    fillRect(vc, mat, ox + c * pxSize, oy + r * pxSize, pxSize + 0.05F, pxSize + 0.05F, z, rgb, alpha);
                 }
             }
         }
     }
 
-    private static void fillRect(VertexConsumer vc, Matrix4f mat, float x, float y, float w, float h, int rgb, int alpha) {
+    // Порядок вершин (top-left -> bot-left -> bot-right -> top-right) даёт нормаль -Z (прямо на камеру после RotX(180)!)
+    private static void fillRect(VertexConsumer vc, Matrix4f mat, float x, float y, float w, float h,
+                                 float z, int rgb, int alpha) {
         int r = (rgb >> 16) & 0xFF;
         int g = (rgb >> 8) & 0xFF;
         int b = rgb & 0xFF;
-        float z = -0.05F;
+        vc.vertex(mat, x,     y,     z).color(r, g, b, alpha).uv(0.0F, 0.0F).uv2(LightTexture.FULL_BRIGHT).endVertex();
         vc.vertex(mat, x,     y + h, z).color(r, g, b, alpha).uv(0.0F, 1.0F).uv2(LightTexture.FULL_BRIGHT).endVertex();
         vc.vertex(mat, x + w, y + h, z).color(r, g, b, alpha).uv(1.0F, 1.0F).uv2(LightTexture.FULL_BRIGHT).endVertex();
         vc.vertex(mat, x + w, y,     z).color(r, g, b, alpha).uv(1.0F, 0.0F).uv2(LightTexture.FULL_BRIGHT).endVertex();
-        vc.vertex(mat, x,     y,     z).color(r, g, b, alpha).uv(0.0F, 0.0F).uv2(LightTexture.FULL_BRIGHT).endVertex();
     }
 
     @Override

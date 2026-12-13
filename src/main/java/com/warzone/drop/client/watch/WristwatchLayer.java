@@ -24,9 +24,10 @@ public class WristwatchLayer extends RenderLayer<AbstractClientPlayer, PlayerMod
                        float ageInTicks, float netHeadYaw, float headPitch) {
         if (player.isInvisible() || player.isSpectator()) return;
 
+        boolean slim = "slim".equals(player.getModelName());
         ps.pushPose();
         this.getParentModel().leftArm.translateAndRotate(ps);
-        ps.translate(0.0625F, 0.44F, 0.0F);
+        ps.translate(slim ? 0.03125F : 0.0625F, 0.44F, 0.0F);
         this.model.renderOnWristThirdPerson(ps, buffer, packedLight);
         ps.popPose();
     }

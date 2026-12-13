@@ -28,12 +28,16 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
 
 /**
- * Плавная 1-лицевая анимация осмотра браслета по переключателю [B] (100% совместима с TaCZ!).
+ * Плавная 1-лицевая анимация осмотра тактического браслета по клавише [B] (Warzone v3.7.1):
+ * - Единая жёсткая привязка «левая рука + ремешок + корпус браслета» в одной системе координат:
+ *   браслет физически сидит НА запястье, а предплечье естественно выходит из-за нижнего левого края экрана!
+ * - Все матрицы с положительным детерминантом (без отрицательных scale -> экран чёткий и не мерцает).
+ * - 100% совместимость с TaCZ: авто-убирание при стрельбе/прицеле (ЛКМ/ПКМ) и 0 вмешательства вне осмотра.
  */
 @Mod.EventBusSubscriber(modid = WarzoneDropMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public class WristwatchAnimHandler {
-    private static final float ANIM_SPEED_UP = 0.115F;
-    private static final float ANIM_SPEED_DOWN = 0.135F;
+    private static final float ANIM_SPEED_UP = 0.11F;
+    private static final float ANIM_SPEED_DOWN = 0.13F;
 
     private static boolean inspectOpen = false;
     private static float prevProgress = 0.0F;
@@ -69,7 +73,6 @@ public class WristwatchAnimHandler {
             inspectOpen = false;
         }
 
-        // Автоматически убираем браслет, если игрок с оружием TaCZ начинает стрелять/прицеливаться!
         if (inspectOpen && isHoldingTaczGun(player)
                 && (mc.options.keyAttack.isDown() || mc.options.keyUse.isDown())) {
             inspectOpen = false;
@@ -109,47 +112,68 @@ public class WristwatchAnimHandler {
             cachedModel = new WristwatchModel(mc.getEntityModels().bakeLayer(ClientModSetup.WRISTWATCH_LAYER));
         }
 
+        // Двухфазная плавная кривая: мягкий подъём руки из-за левого нижнего края + поворот экрана к глазам
         float lift = smootherstep(Mth.clamp(p / 0.72F, 0.0F, 1.0F));
-        float twist = smootherstep(Mth.clamp((p - 0.18F) / 0.82F, 0.0F, 1.0F));
-        float settle = Mth.sin(Mth.clamp(p, 0.0F, 1.0F) * (float) Math.PI) * 0.015F;
+        float twist = smootherstep(Mth.clamp((p - 0.16F) / 0.84F, 0.0F, 1.0F));
+        float settle = Mth.sin(Mth.clamp(p, 0.0F, 1.0F) * (float) Math.PI) * 0.012F;
 
         float age = player.tickCount + pt;
-        float breathX = Mth.sin(age * 0.055F) * 0.005F * twist;
-        float breathY = Mth.cos(age * 0.085F) * 0.004F * twist;
+        float breathX = Mth.sin(age * 0.055F) * 0.004F * twist;
+        float breathY = Mth.cos(age * 0.085F) * 0.003F * twist;
 
         PoseStack ps = event.getPoseStack();
         MultiBufferSource buffer = event.getMultiBufferSource();
         int light = event.getPackedLight();
 
-        EntityRenderer<? super AbstractClientPlayer> rawRenderer = mc.getEntityRenderDispatcher().getRenderer(player);
+        // === ЕДИНАЯ СИСТЕМА КООРДИНАТ ЗАПЯСТЬЯ: (0, 0, 0) = ТОЧНЫЙ ЦЕНТР ЛЕВОГО ЗАПЯСТЬЯ! ===
         ps.pushPose();
-        float wx = Mth.lerp(lift, -0.58F, -0.02F) + breathX;
-        float wy = Mth.lerp(lift, -0.68F, -0.09F) + breathY + settle;
-        float wz = Mth.lerp(lift, -0.42F, -0.56F);
+        float wx = Mth.lerp(lift, -0.52F, -0.04F) + breathX;
+        float wy = Mth.lerp(lift, -0.66F, -0.11F) + breathY + settle;
+        float wz = Mth.lerp(lift, -0.34F, -0.52F);
 
         ps.translate(wx, wy, wz);
-        ps.mulPose(Axis.YP.rotationDegrees(Mth.lerp(twist, 36.0F, 5.0F)));
-        ps.mulPose(Axis.XP.rotationDegrees(Mth.lerp(twist, 42.0F, -10.0F)));
-        ps.mulPose(Axis.ZP.rotationDegrees(Mth.lerp(twist, -34.0F, -3.5F)));
+        // Внизу рука повёрнута вбок; поднимаясь, запястье плавно разворачивается экраном к лицу игрока!
+        ps.mulPose(Axis.YP.rotationDegrees(Mth.lerp(twist, 44.0F, 7.0F)));
+        ps.mulPose(Axis.XP.rotationDegrees(Mth.lerp(twist, 46.0F, -10.0F)));
+        ps.mulPose(Axis.ZP.rotationDegrees(Mth.lerp(twist, -18.0F, 13.0F)));
 
-        // Левая рука, проходящая горизонтально через ремешок браслета
+        // --- 1. ЛЕВАЯ РУКА ИГРОКА (плечо глубоко за левым нижним краем экрана, запястье ровно в 0,0,0!) ---
+        EntityRenderer<? super AbstractClientPlayer> rawRenderer = mc.getEntityRenderDispatcher().getRenderer(player);
         if (rawRenderer instanceof PlayerRenderer playerRenderer && !player.isInvisible()) {
+            boolean slim = "slim".equals(player.getModelName());
+            float armCenterX = slim ? 0.34375F : 0.375F;
+            float wristY = slim ? 0.55F : 0.52F;
+
             ps.pushPose();
-            ps.translate(-0.22F, -0.02F, 0.04F);
+            // RotZ(-90) направляет ось +Y руки (плечо -> кисть) вдоль +X (слева направо по экрану!)
             ps.mulPose(Axis.ZP.rotationDegrees(-90.0F));
-            ps.mulPose(Axis.YP.rotationDegrees(180.0F));
-            ps.scale(0.68F, 0.68F, 0.68F);
+            // Удлиняем предплечье к плечу (1.60x), чтобы обрез плеча НИКОГДА не попадал в кадр даже на FOV 110!
+            ps.scale(1.06F, 1.60F, 1.06F);
+            // Сдвигаем так, чтобы точка (armCenterX, wristY, 0) внутри renderLeftHand легла РОВНО в (0, 0, 0)!
+            ps.translate(-armCenterX, -wristY, 0.0F);
             playerRenderer.renderLeftHand(ps, buffer, light, player);
             ps.popPose();
         }
 
-        // Сам 3D тактический браслет + живой бирюзовый LCD-дисплей
+        // --- 2. РЕМЕШОК БРАСЛЕТА (плотно обхватывает запястье прямо в точке 0,0,0!) ---
         ps.pushPose();
-        ps.mulPose(Axis.YP.rotationDegrees(180.0F));
-        float watchScale = 0.86F;
-        ps.scale(watchScale, -watchScale, watchScale);
-        float screenAlpha = smoothstep(Mth.clamp((p - 0.15F) / 0.55F, 0.0F, 1.0F));
-        cachedModel.renderFirstPersonWithLiveScreen(ps, buffer, light, player, screenAlpha);
+        ps.mulPose(Axis.ZP.rotationDegrees(-90.0F));
+        ps.scale(1.10F, 1.16F, 1.10F);
+        cachedModel.renderStrapOnly(ps, buffer, light);
+        ps.popPose();
+
+        // --- 3. КОРПУС БРАСЛЕТА + ЖИВОЙ LCD-ЭКРАН (жёстко посажен на переднюю сторону ремешка!) ---
+        ps.pushPose();
+        // Передняя грань руки = +0.1325, ремешка = +0.172 -> сажаем корпус в +0.158 (вплотную в ремешок, НОЛЬ зазора!)
+        ps.translate(0.0F, 0.0F, 0.158F);
+        // RotX(180) (det = +1!): переводит EntityModel (+X право, +Y вниз, -Z лицо) в (+X право, +Y вверх, +Z на камеру)!
+        // 4 прорези справа, кнопка слева, текст читается идеально прямо!
+        ps.mulPose(Axis.XP.rotationDegrees(180.0F));
+        float watchScale = 0.62F;
+        ps.scale(watchScale, watchScale, watchScale);
+
+        float screenAlpha = smoothstep(Mth.clamp((p - 0.12F) / 0.50F, 0.0F, 1.0F));
+        cachedModel.renderWatchUnitWithLiveScreen(ps, buffer, light, player, screenAlpha);
         ps.popPose();
 
         ps.popPose();
