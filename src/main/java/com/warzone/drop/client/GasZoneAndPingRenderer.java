@@ -90,16 +90,15 @@ public class GasZoneAndPingRenderer {
 
         GasMissileEntity explodingMissile = CutsceneAndHudHandler.getCachedExplodingMissile();
         boolean hasZone = ClientDropState.zoneActive;
-        boolean hasPings = !ClientDropState.ACTIVE_PINGS.isEmpty();
         boolean hasGulagFlag = ClientDropState.gulagState == GulagManager.GSTATE_OVERTIME;
-        if (!hasZone && !hasPings && !hasGulagFlag && explodingMissile == null) return;
+        if (!hasZone && !hasGulagFlag && explodingMissile == null) return;
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
         // Когда игрок находится внутри локации ГУЛАГ, стена газа не рендерится и не мешает бою!
         if (ClientDropState.isLocalPlayerInGulagSafeZone(mc.player)) {
             hasZone = false;
-            if (!hasPings && !hasGulagFlag && explodingMissile == null) return;
+            if (!hasGulagFlag && explodingMissile == null) return;
         }
 
         Vec3 camPos = event.getCamera().getPosition();
@@ -242,24 +241,6 @@ public class GasZoneAndPingRenderer {
             buf.vertex(m, fx, fy, fz + w).color(1.0F, 0.88F, 0.22F, 0.85F).endVertex();
             buf.vertex(m, fx, fy + 9.0F, fz + w * 0.5F).color(1.0F, 0.95F, 0.45F, 0.10F).endVertex();
             buf.vertex(m, fx, fy + 9.0F, fz - w * 0.5F).color(1.0F, 0.95F, 0.45F, 0.10F).endVertex();
-        }
-
-        // 3. ТАКТИЧЕСКИЕ 3D-МЕТКИ (PING)
-        if (hasPings) {
-            for (ClientDropState.TacticalPing ping : ClientDropState.ACTIVE_PINGS) {
-                float px = (float) ping.x, py = (float) ping.y, pz = (float) ping.z;
-                float fade = Math.min(1.0F, ping.ticksLeft / 40.0F);
-                float w = 0.22F, h = 110.0F;
-                buf.vertex(m, px - w, py, pz).color(0.20F, 0.92F, 1.0F, 0.72F * fade).endVertex();
-                buf.vertex(m, px + w, py, pz).color(0.20F, 0.92F, 1.0F, 0.72F * fade).endVertex();
-                buf.vertex(m, px + w * 0.5F, py + h, pz).color(0.95F, 0.85F, 0.25F, 0.04F).endVertex();
-                buf.vertex(m, px - w * 0.5F, py + h, pz).color(0.95F, 0.85F, 0.25F, 0.04F).endVertex();
-
-                buf.vertex(m, px, py, pz - w).color(0.20F, 0.92F, 1.0F, 0.72F * fade).endVertex();
-                buf.vertex(m, px, py, pz + w).color(0.20F, 0.92F, 1.0F, 0.72F * fade).endVertex();
-                buf.vertex(m, px, py + h, pz + w * 0.5F).color(0.95F, 0.85F, 0.25F, 0.04F).endVertex();
-                buf.vertex(m, px, py + h, pz - w * 0.5F).color(0.95F, 0.85F, 0.25F, 0.04F).endVertex();
-            }
         }
 
         tess.end();

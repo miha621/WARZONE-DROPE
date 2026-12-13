@@ -249,16 +249,6 @@ public class TacticalMapRenderer {
             }
         }
 
-        // Активные тактические метки Ping (Z)
-        for (ClientDropState.TacticalPing ping : ClientDropState.ACTIVE_PINGS) {
-            int px = worldToPx(ping.x, viewCenterX, viewRadius, mapX, mapSize);
-            int py = worldToPx(ping.z, viewCenterZ, viewRadius, mapY, mapSize);
-            if (isInside(px, py, mapX, mapY, mapSize)) {
-                g.fill(px - 2, py - 2, px + 3, py + 3, 0xFF2CE8FF);
-                g.renderOutline(px - 3, py - 3, 7, 7, 0xFFF5D838);
-            }
-        }
-
         // Игроки вашей команды + маркер самого игрока со стрелкой взгляда!
         Minecraft mc = Minecraft.getInstance();
         if (mc.level != null && mc.player != null) {

@@ -1,7 +1,6 @@
 package com.warzone.drop.block;
 
 import com.warzone.drop.data.LootSpawnManager;
-import com.warzone.drop.item.GasMaskItem;
 import com.warzone.drop.item.ModItems;
 import com.warzone.drop.sound.ModSounds;
 import net.minecraft.core.BlockPos;
@@ -83,6 +82,22 @@ public class SupplyBoxBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
+    public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean isMoving) {
+        super.onPlace(state, level, pos, oldState, isMoving);
+        if (!level.isClientSide && level instanceof ServerLevel sl && !oldState.is(this) && !state.getValue(OPENED)) {
+            LootSpawnManager.registerManualSupplyBox(sl, pos, state.getValue(LEGENDARY));
+        }
+    }
+
+    @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
+        if (!level.isClientSide && level instanceof ServerLevel sl && !newState.is(this)) {
+            LootSpawnManager.onSupplyBoxOpened(sl, pos);
+        }
+        super.onRemove(state, level, pos, newState, isMoving);
+    }
+
+    @Override
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
                                  InteractionHand hand, BlockHitResult hit) {
         if (state.getValue(OPENED)) {
@@ -109,22 +124,19 @@ public class SupplyBoxBlock extends HorizontalDirectionalBlock {
             popLoot(sl, lx, ly, lz, new ItemStack(ModItems.ARMOR_PLATE.get(), plates), rng);
 
             if (legendary) {
-                popLoot(sl, lx, ly, lz, GasMaskItem.createFreshMask(), rng);
+                // В ящиках НЕТ противогаза и шприцов! Фильтры строго по 2 шт.
                 popLoot(sl, lx, ly, lz, new ItemStack(ModItems.GAS_FILTER.get(), 2), rng);
-                if (rng.nextFloat() < 0.55F) {
+                if (rng.nextFloat() < 0.60F) {
                     popLoot(sl, lx, ly, lz, new ItemStack(ModItems.UAV_TABLET.get(), 1), rng);
                 }
-                if (rng.nextFloat() < 0.25F) {
+                if (rng.nextFloat() < 0.30F) {
                     popLoot(sl, lx, ly, lz, new ItemStack(ModItems.LOADOUT_MARKER.get(), 1), rng);
                 }
             } else {
-                if (rng.nextFloat() < 0.65F) {
-                    popLoot(sl, lx, ly, lz, new ItemStack(ModItems.GAS_FILTER.get(), 1 + rng.nextInt(2)), rng);
+                if (rng.nextFloat() < 0.50F) {
+                    popLoot(sl, lx, ly, lz, new ItemStack(ModItems.GAS_FILTER.get(), 2), rng);
                 }
-                if (rng.nextFloat() < 0.25F) {
-                    popLoot(sl, lx, ly, lz, GasMaskItem.createFreshMask(), rng);
-                }
-                if (rng.nextFloat() < 0.15F) {
+                if (rng.nextFloat() < 0.18F) {
                     popLoot(sl, lx, ly, lz, new ItemStack(ModItems.UAV_TABLET.get(), 1), rng);
                 }
             }

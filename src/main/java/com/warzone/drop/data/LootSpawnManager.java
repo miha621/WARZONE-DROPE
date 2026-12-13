@@ -140,6 +140,29 @@ public class LootSpawnManager {
         broadcastLootMap(sl);
     }
 
+    public static void registerManualBuyStation(ServerLevel sl, BlockPos pos) {
+        BlockPos imm = pos.immutable();
+        if (!SPAWNED_SHOPS.contains(imm)) {
+            SPAWNED_SHOPS.add(imm);
+            broadcastLootMap(sl);
+        }
+    }
+
+    public static void unregisterBuyStation(ServerLevel sl, BlockPos pos) {
+        if (SPAWNED_SHOPS.remove(pos)) {
+            broadcastLootMap(sl);
+        }
+    }
+
+    public static void registerManualSupplyBox(ServerLevel sl, BlockPos pos, boolean legendary) {
+        BlockPos imm = pos.immutable();
+        if (!SPAWNED_BOXES.contains(imm)) {
+            SPAWNED_BOXES.add(imm);
+            SPAWNED_BOX_LEGENDARY.add(legendary);
+            broadcastLootMap(sl);
+        }
+    }
+
     public static void onSupplyBoxOpened(ServerLevel sl, BlockPos pos) {
         for (int i = 0; i < SPAWNED_BOXES.size(); i++) {
             if (SPAWNED_BOXES.get(i).equals(pos)) {

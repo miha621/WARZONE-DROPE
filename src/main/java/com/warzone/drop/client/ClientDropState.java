@@ -11,22 +11,12 @@ import net.minecraft.world.entity.player.Player;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 public class ClientDropState {
-    public static class TacticalPing {
-        public final String owner;
-        public final double x, y, z;
-        public int ticksLeft;
-        public TacticalPing(String owner, double x, double y, double z, int ticksLeft) {
-            this.owner = owner; this.x = x; this.y = y; this.z = z; this.ticksLeft = ticksLeft;
-        }
-    }
-
     public static class UavContact {
         public final float relX, relZ;
         public final boolean isPlayer;
@@ -137,8 +127,9 @@ public class ClientDropState {
 
     public static int localArmorPoints = 0;
     public static int localUavTicks = 0;
+    public static int localSelfRevivesLeft = WarzonePlayerData.MAX_SELF_REVIVES_PER_ROUND;
+    public static int localBuybacksLeft = 2;
     public static final List<UavContact> UAV_CONTACTS = new ArrayList<>();
-    public static final List<TacticalPing> ACTIVE_PINGS = new ArrayList<>();
 
     private static final Set<Integer> DOWNED_PLAYERS = new HashSet<>();
     private static final Set<Integer> SELF_REVIVING_PLAYERS = new HashSet<>();
@@ -331,20 +322,43 @@ public class ClientDropState {
     public static boolean isPlayerDowned(int playerId) { return DOWNED_PLAYERS.contains(playerId); }
     public static boolean isPlayerSelfReviving(int playerId) { return SELF_REVIVING_PLAYERS.contains(playerId); }
 
-    public static void updatePlayerWarzoneHud(int armorPoints, int uavTicks) {
+    public static void updatePlayerWarzoneHud(int armorPoints, int uavTicks, int selfRevivesLeft, int buybacksLeft) {
         localArmorPoints = armorPoints;
         localUavTicks = uavTicks;
+        localSelfRevivesLeft = Math.max(0, selfRevivesLeft);
+        localBuybacksLeft = Math.max(0, buybacksLeft);
         if (uavTicks <= 0) UAV_CONTACTS.clear();
+    }
+
+    public static boolean isLateGasPhase() {
+        if (!zoneActive) return false;
+        if (zoneFinished) return true;
+        return zoneTotalStages >= 2 && zoneStage >= zoneTotalStages - 1;
+    }
+
+    public static int getAliveTeamsCount() {
+        Set<String> groups = new HashSet<>();
+        for (UUID uid : PLAYER_NAMES.keySet()) {
+            if (ELIMINATED_SPECTATORS.contains(uid)) continue;
+            int tid = getPlayerTeam(uid);
+            groups.add(tid > 0 ? ("T" + tid) : ("S" + uid));
+        }
+        if (groups.isEmpty()) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level != null) {
+                for (Player p : mc.level.players()) {
+                    if (p.isSpectator() || ELIMINATED_SPECTATORS.contains(p.getUUID())) continue;
+                    int tid = getPlayerTeam(p.getUUID());
+                    groups.add(tid > 0 ? ("T" + tid) : ("S" + p.getUUID()));
+                }
+            }
+        }
+        return groups.size();
     }
 
     public static void updateUavContacts(List<Float> relX, List<Float> relZ, List<Boolean> isPlayer) {
         UAV_CONTACTS.clear();
         for (int i = 0; i < relX.size(); i++) UAV_CONTACTS.add(new UavContact(relX.get(i), relZ.get(i), isPlayer.get(i)));
-    }
-
-    public static void addPing(String owner, double x, double y, double z) {
-        ACTIVE_PINGS.removeIf(p -> p.owner.equals(owner));
-        ACTIVE_PINGS.add(new TacticalPing(owner, x, y, z, 320));
     }
 
     public static void tickClient() {
@@ -381,12 +395,6 @@ public class ClientDropState {
             revivingAllyTicks = Math.min(WarzonePlayerData.ALLY_REVIVE_NEEDED_TICKS, revivingAllyTicks + 1);
         }
 
-        Iterator<TacticalPing> it = ACTIVE_PINGS.iterator();
-        while (it.hasNext()) {
-            TacticalPing p = it.next();
-            p.ticksLeft--;
-            if (p.ticksLeft <= 0) it.remove();
-        }
     }
 
     public static void reset() {
@@ -404,8 +412,9 @@ public class ClientDropState {
         gasMaskAnimTicks = 0;
         localArmorPoints = 0;
         localUavTicks = 0;
+        localSelfRevivesLeft = WarzonePlayerData.MAX_SELF_REVIVES_PER_ROUND;
+        localBuybacksLeft = 2;
         UAV_CONTACTS.clear();
-        ACTIVE_PINGS.clear();
         DOWNED_PLAYERS.clear();
         SELF_REVIVING_PLAYERS.clear();
         localDowned = false;

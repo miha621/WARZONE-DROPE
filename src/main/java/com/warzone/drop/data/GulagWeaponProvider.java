@@ -155,6 +155,61 @@ public class GulagWeaponProvider {
         player.inventoryMenu.broadcastChanges();
     }
 
+
+    /**
+     * Выдаёт нокнутому игроку пистолет последнего шанса (вместо основного оружия):
+     * - Слот 0: заряженный пистолет TaCZ (Glock 17 / M1911 / P320) или арбалет, если TaCZ не стоит.
+     * - Слот 1: 2 запасных магазина в одном слоте.
+     */
+    public static void equipDownedPistol(ServerPlayer player) {
+        Item gunItem = ForgeRegistries.ITEMS.getValue(new ResourceLocation("tacz", "modern_kinetic_gun"));
+        Item ammoItem = ForgeRegistries.ITEMS.getValue(new ResourceLocation("tacz", "ammo"));
+        Item ammoBoxItem = ForgeRegistries.ITEMS.getValue(new ResourceLocation("tacz", "ammo_box"));
+
+        if (gunItem == null || gunItem == Items.AIR || ammoItem == null || ammoItem == Items.AIR) {
+            player.getInventory().setItem(0, new ItemStack(Items.CROSSBOW));
+            player.getInventory().setItem(1, new ItemStack(Items.ARROW, 12));
+            player.getInventory().selected = 0;
+            player.inventoryMenu.broadcastChanges();
+            return;
+        }
+
+        StockGunSpec[] pistols = STOCK_CLASSES[0];
+        StockGunSpec chosen = null;
+        for (StockGunSpec p : pistols) {
+            StockGunSpec resolved = resolveFromTaczApi(p);
+            if (resolved != null) {
+                chosen = resolved;
+                break;
+            }
+        }
+        if (chosen == null) chosen = pistols[0];
+
+        ItemStack gunStack = new ItemStack(gunItem, 1);
+        CompoundTag gunTag = gunStack.getOrCreateTag();
+        gunTag.putString("GunId", chosen.gunId);
+        gunTag.putInt("GunCurrentAmmoCount", Math.max(1, chosen.magSize));
+        gunTag.putBoolean("HasBulletInBarrel", true);
+        gunTag.putString("GunFireMode", chosen.fireMode);
+        player.getInventory().setItem(0, gunStack);
+
+        int spare = Math.max(8, chosen.magSize * 2);
+        if (ammoBoxItem != null && ammoBoxItem != Items.AIR) {
+            ItemStack box = new ItemStack(ammoBoxItem, 1);
+            CompoundTag bt = box.getOrCreateTag();
+            bt.putInt("Level", 0);
+            bt.putString("AmmoId", chosen.ammoId);
+            bt.putInt("AmmoCount", spare);
+            player.getInventory().setItem(1, box);
+        } else {
+            ItemStack am = new ItemStack(ammoItem, Math.min(64, spare));
+            am.getOrCreateTag().putString("AmmoId", chosen.ammoId);
+            player.getInventory().setItem(1, am);
+        }
+        player.getInventory().selected = 0;
+        player.inventoryMenu.broadcastChanges();
+    }
+
     private static StockGunSpec resolveFromTaczApi(StockGunSpec spec) {
         try {
             Class<?> apiClass = Class.forName("com.tacz.guns.api.TimelessAPI");

@@ -1,6 +1,8 @@
 package com.warzone.drop.block;
 
 import com.warzone.drop.client.ClientDropHelper;
+import com.warzone.drop.data.LootSpawnManager;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
@@ -76,6 +78,22 @@ public class BuyStationBlock extends HorizontalDirectionalBlock {
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING);
+    }
+
+    @Override
+    public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean isMoving) {
+        super.onPlace(state, level, pos, oldState, isMoving);
+        if (!level.isClientSide && level instanceof ServerLevel sl && !oldState.is(this)) {
+            LootSpawnManager.registerManualBuyStation(sl, pos);
+        }
+    }
+
+    @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
+        if (!level.isClientSide && level instanceof ServerLevel sl && !newState.is(this)) {
+            LootSpawnManager.unregisterBuyStation(sl, pos);
+        }
+        super.onRemove(state, level, pos, newState, isMoving);
     }
 
     @Override

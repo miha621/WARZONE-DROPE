@@ -55,6 +55,7 @@ import java.util.UUID;
 @Mod.EventBusSubscriber(modid = WarzoneDropMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class TeamManager {
     public static final int MAX_TEAMS = 10;
+    public static final int MAX_TEAM_BUYBACKS = 2; // Лимит возрождений союзников за раунд на команду
     public static final int TEAM_REVEAL_DURATION_TICKS = 100; // 5 секунд подсветки
 
     public static final ChatFormatting[] TEAM_FORMATS = {
@@ -100,6 +101,7 @@ public class TeamManager {
     private static final Map<UUID, Integer> PLAYER_LIVES = new HashMap<>();
     private static final Map<UUID, Integer> PLAYER_KILLS = new HashMap<>();
     private static final Set<UUID> ELIMINATED_SPECTATORS = new HashSet<>();
+    private static final Map<Integer, Integer> TEAM_BUYBACKS_USED = new HashMap<>();
 
     private static boolean matchActive = false;
     private static boolean victoryTriggered = false;
@@ -292,6 +294,10 @@ public class TeamManager {
         }
         MATCH_PARTICIPANTS.clear();
         ELIMINATED_SPECTATORS.clear();
+        TEAM_BUYBACKS_USED.clear();
+        WarzonePlayerData.resetMatchQuotas();
+        TEAM_BUYBACKS_USED.clear();
+        WarzonePlayerData.resetMatchQuotas();
         PLAYER_KILLS.clear();
         PLAYER_LIVES.clear();
         teamRevealCooldownTicks = teamRevealIntervalSeconds * 20;
@@ -313,6 +319,7 @@ public class TeamManager {
         matchActive = true;
         victoryTriggered = false;
         broadcastTeams(level);
+        for (ServerPlayer sp : level.players()) WarzonePlayerData.syncHud(sp);
     }
 
     public static void endMatch(ServerLevel level) {
@@ -332,8 +339,13 @@ public class TeamManager {
         GulagManager.resetForNewMatch();
         MATCH_PARTICIPANTS.clear();
         ELIMINATED_SPECTATORS.clear();
+        TEAM_BUYBACKS_USED.clear();
+        WarzonePlayerData.resetMatchQuotas();
         initialGroupCount = 0;
-        if (level != null) broadcastTeams(level);
+        if (level != null) {
+            broadcastTeams(level);
+            for (ServerPlayer sp : level.players()) WarzonePlayerData.syncHud(sp);
+        }
     }
 
     public static void giveCash(ServerPlayer player, int stacks) {
@@ -502,8 +514,19 @@ public class TeamManager {
         return null;
     }
 
+    public static int getRemainingTeamBuybacks(ServerPlayer player) {
+        if (player == null) return MAX_TEAM_BUYBACKS;
+        int tid = getTeam(player.getUUID());
+        int used = TEAM_BUYBACKS_USED.getOrDefault(tid, 0);
+        return Math.max(0, MAX_TEAM_BUYBACKS - used);
+    }
+
     public static boolean buyBackTeammate(ServerPlayer buyer, ServerPlayer target) {
         if (target == null || !isEliminatedSpectator(target.getUUID())) return false;
+        int teamId = getTeam(buyer.getUUID());
+        int used = TEAM_BUYBACKS_USED.getOrDefault(teamId, 0);
+        if (used >= MAX_TEAM_BUYBACKS) return false;
+        TEAM_BUYBACKS_USED.put(teamId, used + 1);
         ServerLevel level = buyer.serverLevel();
 
         ELIMINATED_SPECTATORS.remove(target.getUUID());
@@ -541,6 +564,9 @@ public class TeamManager {
                             + " выкупил §e" + target.getGameProfile().getName() + " §f— высадка на парашюте!"), false);
         }
         broadcastTeams(level);
+        for (ServerPlayer sp : level.players()) {
+            if (getTeam(sp.getUUID()) == teamId) WarzonePlayerData.syncHud(sp);
+        }
         return true;
     }
 

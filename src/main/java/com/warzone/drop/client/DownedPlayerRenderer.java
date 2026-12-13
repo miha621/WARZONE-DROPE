@@ -106,15 +106,16 @@ public class DownedPlayerRenderer {
             model.leftArm.xRot = 0.42F;
             model.leftArm.zRot = -0.28F;
         } else {
-            // Руки упираются позади/сбоку, поддерживая отклонённый назад корпус
-            model.rightArm.z = 2.6F;
-            model.rightArm.y = 3.0F;
+            // Правая рука нацелена вперёд с пистолетом последнего шанса, левая упирается в землю!
+            model.rightArm.z = 2.4F;
+            model.rightArm.y = 2.8F;
             model.leftArm.z = 2.6F;
             model.leftArm.y = 3.0F;
-            model.rightArm.xRot = 0.36F - crawlOsc;
-            model.leftArm.xRot = 0.36F + crawlOsc;
-            model.rightArm.zRot = 0.30F;
-            model.leftArm.zRot = -0.30F;
+            model.rightArm.xRot = -1.25F + headPitch * ((float) Math.PI / 180.0F) * 0.65F;
+            model.rightArm.yRot = netHeadYaw * ((float) Math.PI / 180.0F) * 0.45F;
+            model.rightArm.zRot = 0.04F;
+            model.leftArm.xRot = 0.38F + crawlOsc;
+            model.leftArm.zRot = -0.32F;
         }
         model.rightSleeve.copyFrom(model.rightArm);
         model.leftSleeve.copyFrom(model.leftArm);

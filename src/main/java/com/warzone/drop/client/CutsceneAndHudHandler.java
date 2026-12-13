@@ -16,7 +16,6 @@ import com.warzone.drop.item.ModItems;
 import com.warzone.drop.network.JumpFromPlaneC2SPacket;
 import com.warzone.drop.network.ModMessages;
 import com.warzone.drop.network.ParachuteActionC2SPacket;
-import com.warzone.drop.network.PlacePingC2SPacket;
 import com.warzone.drop.network.ReviveAllyC2SPacket;
 import com.warzone.drop.network.SelfReviveC2SPacket;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -32,7 +31,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -116,17 +114,6 @@ public class CutsceneAndHudHandler {
         // Жёсткая блокировка камеры на 1-м лице во время конвоя в ГУЛАГ и всего сражения в ГУЛАГе (F5 заблокирован!)
         if (isGulagFirstPersonLocked() && mc.options.getCameraType() != CameraType.FIRST_PERSON) {
             mc.options.setCameraType(CameraType.FIRST_PERSON);
-        }
-
-        // Тактическая метка (Ping на Z)
-        while (ModKeyBindings.PING_KEY.consumeClick()) {
-            if (mc.screen == null) {
-                HitResult hit = player.pick(260.0D, 0.0F, false);
-                Vec3 pos = hit.getType() != HitResult.Type.MISS
-                        ? hit.getLocation()
-                        : player.getEyePosition().add(player.getLookAngle().scale(80.0));
-                ModMessages.sendToServer(new PlacePingC2SPacket(pos.x, pos.y, pos.z));
-            }
         }
 
         // Нокаут (отползание + удержание [R] для укола шприца в ногу) ИЛИ Поднятие союзника [F]
@@ -932,7 +919,11 @@ public class CutsceneAndHudHandler {
             } else {
                 g.fill(barX, barY, barX + 6, barY + barH, 0xFFE83838);
             }
-            String timeTxt = ticks > 0 ? ("§a" + GasMaskItem.formatTime(ticks)) : "§c0:00";
+            boolean lateGas = ClientDropState.isLateGasPhase();
+            int displayTicks = lateGas ? ((ticks + 1) / 2) : ticks;
+            String timeTxt = ticks > 0
+                    ? ((lateGas ? "§e" : "§a") + GasMaskItem.formatTime(displayTicks) + (lateGas ? " §c×2" : ""))
+                    : "§c0:00";
             g.drawString(mc.font, timeTxt, barX + barW + 4, barY - 2, 0xFFFFFF);
         }
 

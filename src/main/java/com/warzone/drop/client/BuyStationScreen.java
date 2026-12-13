@@ -1,5 +1,7 @@
 package com.warzone.drop.client;
 
+import com.warzone.drop.data.TeamManager;
+import com.warzone.drop.data.WarzonePlayerData;
 import com.warzone.drop.item.ModItems;
 import com.warzone.drop.network.BuyItemC2SPacket;
 import com.warzone.drop.network.ModMessages;
@@ -14,12 +16,14 @@ import net.minecraft.world.item.Items;
 import java.util.UUID;
 
 /**
- * Станция покупок Warzone (v2.7.0):
- * - Покупка фильтров, бронепластин, противогаза, БПЛА, шприца самореанимации, ящика снабжения.
- * - Кнопка «✚ Возродить напарника (Парашют)»: возвращает выбывшего товарища в небо с авто-парашютом!
+ * Станция покупок Warzone (v3.7.0):
+ * - Показывает лимит шприцов самореанимации (макс. 3 на игрока за раунд)
+ *   и лимит возрождения союзников (макс. 2 раза на команду за раунд)!
  */
 public class BuyStationScreen extends Screen {
-    private int panelLeft, panelTop, panelW = 326, panelH = 250;
+    private int panelLeft, panelTop, panelW = 352, panelH = 250;
+    private Button selfReviveBtn;
+    private Button buybackBtn;
 
     public BuyStationScreen() {
         super(Component.literal("Станция покупок Warzone"));
@@ -36,24 +40,41 @@ public class BuyStationScreen extends Screen {
                 "Бронепластины ×3             §a$300 §7/ 2 изумр.",
                 "Тактический противогаз       §a$400 §7/ 3 изумр.",
                 "БПЛА-разведчик (25с)         §a$500 §7/ 4 изумр.",
-                "3D Шприц самореанимации      §a$600 §7/ 5 изумр.",
+                getSelfReviveLabel(),
                 "Ящик снабжения (Loadout)     §a$800 §7/ 6 изумр.",
-                "§a✚ Возродить напарника (Парашют) §e$400 §7/ 3 изумр."
+                getBuybackLabel()
         };
 
         for (int i = 0; i < items.length; i++) {
             final int id = i;
-            this.addRenderableWidget(Button.builder(Component.literal(items[i]), b ->
+            Button btn = this.addRenderableWidget(Button.builder(Component.literal(items[i]), b ->
                     ModMessages.sendToServer(new BuyItemC2SPacket(id)))
                     .bounds(panelLeft + 14, panelTop + 44 + i * 24, panelW - 28, 20).build());
+            if (i == 4) this.selfReviveBtn = btn;
+            if (i == 6) this.buybackBtn = btn;
         }
 
         this.addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> this.onClose())
                 .bounds(panelLeft + panelW / 2 - 50, panelTop + panelH - 26, 100, 18).build());
     }
 
+    private String getSelfReviveLabel() {
+        int left = ClientDropState.localSelfRevivesLeft;
+        String col = left > 0 ? "§e" : "§c";
+        return "3D Шприц самореанимации  §a$600 " + col + "[" + left + "/" + WarzonePlayerData.MAX_SELF_REVIVES_PER_ROUND + "]";
+    }
+
+    private String getBuybackLabel() {
+        int left = ClientDropState.localBuybacksLeft;
+        String col = left > 0 ? "§e" : "§c";
+        return "§a✚ Возродить напарника  §e$400 " + col + "[" + left + "/" + TeamManager.MAX_TEAM_BUYBACKS + "]";
+    }
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (this.selfReviveBtn != null) this.selfReviveBtn.setMessage(Component.literal(getSelfReviveLabel()));
+        if (this.buybackBtn != null) this.buybackBtn.setMessage(Component.literal(getBuybackLabel()));
+
         this.renderBackground(g);
         g.fill(panelLeft, panelTop, panelLeft + panelW, panelTop + panelH, 0xEE0A131A);
         g.renderOutline(panelLeft, panelTop, panelW, panelH, 0xFF38C8F0);

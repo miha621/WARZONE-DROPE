@@ -87,6 +87,15 @@ public class GasZoneManager {
     public static double getCenterX() { return centerX; }
     public static double getCenterZ() { return centerZ; }
     public static float getCurrentRadius() { return currentRadius; }
+    /**
+     * На крайних (финальных) фазах зоны фильтр противогаза расходуется вдвое быстрее (ровно 1 минута вместо 2)!
+     */
+    public static boolean isLatePhaseFastDrain() {
+        if (!active) return false;
+        if (zoneFinished) return true;
+        return totalStages >= 2 && currentStage >= totalStages - 1;
+    }
+
     public static boolean isLastStageForGulagClose() {
         if (!active) return false;
         if (zoneFinished) return true;
@@ -382,11 +391,15 @@ public class GasZoneManager {
 
                 if (GasMaskItem.hasWorkingFilter(head)) {
                     if (!sp.isCreative()) {
-                        int left = GasMaskItem.getFilterTicks(head) - 1;
+                        int prevLeft = GasMaskItem.getFilterTicks(head);
+                        int drain = isLatePhaseFastDrain() ? 2 : 1; // На крайних фазах 1:00 вместо 2:00!
+                        int left = Math.max(0, prevLeft - drain);
                         GasMaskItem.setFilterTicks(head, left);
-                        if (left == 300) {
-                            sp.displayClientMessage(Component.literal("§e[ПРОТИВОГАЗ] §fОсталось 15 секунд фильтра!"), true);
-                        } else if (left == 0) {
+                        int warnAt = 300 * drain; // Предупреждение ровно за 15 реальных секунд
+                        if (prevLeft > warnAt && left <= warnAt) {
+                            sp.displayClientMessage(Component.literal("§e[ПРОТИВОГАЗ] §fОсталось 15 секунд фильтра!"
+                                    + (drain > 1 ? " §c(Токсичный газ ×2)" : "")), true);
+                        } else if (prevLeft > 0 && left == 0) {
                             activeLevel.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
                                     ModSounds.FILTER_BREAK.get(), SoundSource.PLAYERS, 1.0F, 0.9F);
                             sp.displayClientMessage(Component.literal("§c[ФИЛЬТР СЛОМАН!] §fЗамените фильтр противогаза!"), true);

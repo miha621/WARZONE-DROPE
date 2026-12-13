@@ -12,11 +12,11 @@ import org.lwjgl.glfw.GLFW;
 
 @Mod.EventBusSubscriber(modid = WarzoneDropMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public class ModKeyBindings {
-    public static final KeyMapping PING_KEY = new KeyMapping(
-            "key.warzonedrop.ping",
+    public static final KeyMapping WATCH_INSPECT_KEY = new KeyMapping(
+            "key.warzonedrop.watch_inspect",
             KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_Z,
+            GLFW.GLFW_KEY_B,
             "key.category.warzonedrop"
     );
 
@@ -38,7 +38,7 @@ public class ModKeyBindings {
 
     @SubscribeEvent
     public static void registerKeys(RegisterKeyMappingsEvent event) {
-        event.register(PING_KEY);
+        event.register(WATCH_INSPECT_KEY);
         event.register(SELF_REVIVE_KEY);
         event.register(REVIVE_ALLY_KEY);
     }

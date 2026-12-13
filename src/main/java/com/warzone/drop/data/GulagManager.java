@@ -23,6 +23,7 @@ import com.warzone.drop.entity.ModEntities;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -88,6 +89,10 @@ public class GulagManager {
         UUID fighterA;
         UUID fighterB; // null если бой против Босса-Охранника!
         UUID jailerBossUuid;
+        GulagBossEntity jailerBossRef;
+        boolean bossFight;
+        boolean bossConfirmedAlive;
+        int bossRetryTicks;
         ServerBossEvent bossBar;
         GulagWeaponProvider.RolledLoadout loadout;
         boolean testDuel;
@@ -562,6 +567,7 @@ public class GulagManager {
         ActiveDuel duel = new ActiveDuel();
         duel.fighterA = pA.getUUID();
         duel.fighterB = (pB != null) ? pB.getUUID() : null;
+        duel.bossFight = (pB == null);
         duel.loadout = loadout;
         duel.testDuel = isTest;
         duel.phase = GSTATE_INTRO;
@@ -608,28 +614,43 @@ public class GulagManager {
     }
 
     private static void spawnJailerBoss(ServerLevel sl, ActiveDuel duel, ServerPlayer target) {
-        GulagBossEntity boss = ModEntities.GULAG_BOSS.get().create(sl);
-        if (boss == null) return;
-
         double bx = arenaCenter.getX() + 0.5;
         double by = arenaCenter.getY() + 1.05;
         double bz = arenaCenter.getZ() + 11.5;
-        boss.setPos(bx, by, bz);
-        boss.setYRot(180.0F);
+
+        // Гарантированно прогружаем чанк камеры босса и очищаем 2 блока от случайных препятствий!
+        sl.getChunk(Mth.floor(bx) >> 4, Mth.floor(bz) >> 4);
+        BlockPos bossCell = new BlockPos(Mth.floor(bx), Mth.floor(by), Mth.floor(bz));
+        if (!sl.getBlockState(bossCell).isAir()) sl.setBlock(bossCell, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        if (!sl.getBlockState(bossCell.above()).isAir()) sl.setBlock(bossCell.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+
+        GulagBossEntity boss = ModEntities.GULAG_BOSS.get().create(sl);
+        if (boss == null) return;
+
+        boss.moveTo(bx, by, bz, 180.0F, 0.0F);
         boss.setCustomName(Component.literal("§c§l☠ ОХРАННИК ГУЛАГА"));
         boss.setCustomNameVisible(true);
         boss.setPersistenceRequired();
         boss.configureBossHealth(bossMaxHealth, bossInfiniteHealth);
 
         boss.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, INTRO_TICKS + COUNTDOWN_TICKS, 6, false, false, false));
+        boss.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, INTRO_TICKS + COUNTDOWN_TICKS, 4, false, false, false));
         boss.setTarget(target);
-        sl.addFreshEntity(boss);
+        boolean added = sl.addFreshEntity(boss);
 
         duel.jailerBossUuid = boss.getUUID();
-        duel.bossBar = new ServerBossEvent(buildBossBarTitle(boss),
-                BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
+        duel.jailerBossRef = added ? boss : null;
+        duel.bossConfirmedAlive = added && boss.isAlive();
+        duel.bossRetryTicks = 0;
+
+        if (duel.bossBar == null) {
+            duel.bossBar = new ServerBossEvent(buildBossBarTitle(boss),
+                    BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
+            duel.bossBar.addPlayer(target);
+        } else {
+            duel.bossBar.setName(buildBossBarTitle(boss));
+        }
         duel.bossBar.setProgress(boss.getBossBarProgress());
-        duel.bossBar.addPlayer(target);
     }
 
     @SubscribeEvent
@@ -695,21 +716,41 @@ public class GulagManager {
             return;
         }
 
-        // Обновляем полоску здоровья Босса-Охранника
+        // Надёжная проверка Босса-Охранника (исправляет баг преждевременного выхода без спавна босса!)
         GulagBossEntity boss = null;
-        if (duel.jailerBossUuid != null) {
-            Entity be = sl.getEntity(duel.jailerBossUuid);
-            if (be instanceof GulagBossEntity v && v.isAlive()) {
+        if (duel.bossFight) {
+            GulagBossEntity v = duel.jailerBossRef;
+            if ((v == null || v.isRemoved()) && duel.jailerBossUuid != null) {
+                Entity be = sl.getEntity(duel.jailerBossUuid);
+                if (be instanceof GulagBossEntity gb) v = gb;
+            }
+
+            if (v != null && v.isAlive() && !v.isRemoved()) {
                 boss = v;
+                duel.jailerBossRef = v;
+                duel.bossConfirmedAlive = true;
+                duel.bossRetryTicks = 0;
                 if (duel.bossBar != null) {
                     duel.bossBar.setProgress(v.getBossBarProgress());
                     duel.bossBar.setName(buildBossBarTitle(v));
                 }
                 if (duel.phase >= GSTATE_FIGHT && v.getTarget() == null) v.setTarget(pA);
-            } else {
-                // Босс-Охранник повержен -> ПОБЕДА игрока!
+            } else if (v != null && v.isDeadOrDying() && duel.phase >= GSTATE_FIGHT) {
+                // Босс-Охранник реально убит в бою -> ПОБЕДА игрока!
                 finishDuel(sl, duel, pA, null);
                 return;
+            } else {
+                // Босс не успел заспавниться / чанк не прогрузился / исчез до боя -> ПЕРЕСПАВНИВАЕМ босса!
+                duel.bossRetryTicks++;
+                if (duel.phase < GSTATE_FIGHT || !duel.bossConfirmedAlive || duel.bossRetryTicks <= 10) {
+                    if (duel.bossRetryTicks == 1 || duel.bossRetryTicks % 5 == 0) {
+                        spawnJailerBoss(sl, duel, pA);
+                    }
+                } else {
+                    // Если босс уже был в бою и исчез окончательно — засчитываем победу
+                    finishDuel(sl, duel, pA, null);
+                    return;
+                }
             }
         }
 
@@ -935,7 +976,9 @@ public class GulagManager {
 
     private static void cleanupDuel(ServerLevel sl, ActiveDuel duel) {
         if (duel.bossBar != null) duel.bossBar.removeAllPlayers();
-        if (duel.jailerBossUuid != null) {
+        if (duel.jailerBossRef != null && !duel.jailerBossRef.isRemoved()) {
+            duel.jailerBossRef.discard();
+        } else if (duel.jailerBossUuid != null) {
             Entity be = sl.getEntity(duel.jailerBossUuid);
             if (be != null) be.discard();
         }
