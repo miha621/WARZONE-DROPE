@@ -16,14 +16,16 @@ import net.minecraftforge.fml.common.Mod;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Optional;
 
 /**
- * Точная интеграция с Xaero's Minimap 1.20.1 (Warzone v3.7.1):
- * - Корректно находит инстанс XaeroMinimap / HudMod во всех версиях 23.x–25.x.
- * - Читает реальные настройки Xaero: размер (minimapSize), масштаб (minimapScale),
- *   форму (квадрат/круг), привязку к северу (lockNorth) и реальный зум (getZoom / double[] / float[]).
- * - Точная формула координат Xaero: mapSizeGui = (minimapSize / 2) * (effScale / guiScale),
- *   pxPerBlock = (zoom / 2) * (effScale / guiScale) -> значки точно совпадают с рельефом миникарты!
+ * Точная синхронизация значков с Xaero's Minimap 1.20.1 (Warzone v3.7.2):
+ * - Берёт живой объект мода напрямую из Forge ModList (поддержка всех сборок Xaero 23.x–25.x).
+ * - Корректно читает lockNorth напрямую из поля настроек (по умолчанию false — вращающаяся карта!),
+ *   размер minimapSize, масштаб minimapScale, реальный зум (static/instance double[]/float[]) и enlargedMap!
+ * - Точная матрица вращения: иконки магазинов (тележка) и ящиков (серый ящик) едут и крутятся
+ *   синхронно 1-в-1 с рельефом миникарты Xaero!
  */
 @Mod.EventBusSubscriber(modid = WarzoneDropMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public class XaeroMinimapOverlay {
@@ -45,12 +47,14 @@ public class XaeroMinimapOverlay {
     private static Field fMinimapScale = null;
     private static Method mGetMinimapShape = null;
     private static Field fMinimapShape = null;
-    private static Method mGetLockNorth2 = null;
-    private static Method mGetLockNorth0 = null;
     private static Field fLockNorth = null;
+    private static Method mGetLockNorth0 = null;
     private static Method mGetZoom = null;
     private static Field fZoom = null;
     private static Field fZooms = null;
+    private static Method mSessionGetCurrent = null;
+    private static Method mSessionGetProcessor = null;
+    private static Method mProcIsEnlarged = null;
 
     private static void ensureInit() {
         if (initialized) return;
@@ -59,50 +63,72 @@ public class XaeroMinimapOverlay {
         if (!xaeroLoaded) return;
 
         xaeroInstance = locateXaeroInstance();
-        if (xaeroInstance == null) return;
-
-        try {
-            mGetSettings = findMethod(xaeroInstance.getClass(), "getSettings");
-            if (mGetSettings != null) {
-                Object settings = mGetSettings.invoke(xaeroInstance);
-                if (settings != null) {
-                    Class<?> sc = settings.getClass();
-                    mGetMinimap = findMethod(sc, "getMinimap");
-                    fHideMinimap = findField(sc, "minimap");
-                    mGetMinimapSize = findMethod(sc, "getMinimapSize");
-                    fMinimapSize = findField(sc, "minimapSize");
-                    mGetMinimapScale = findMethod(sc, "getMinimapScale");
-                    fMinimapScale = findField(sc, "minimapScale");
-                    mGetMinimapShape = findMethod(sc, "getMinimapShape");
-                    fMinimapShape = findField(sc, "minimapShape");
-                    mGetLockNorth2 = findMethod(sc, "getLockNorth", int.class, int.class);
-                    mGetLockNorth0 = findMethod(sc, "getLockNorth");
-                    fLockNorth = findField(sc, "lockNorth");
-                    mGetZoom = findMethod(sc, "getZoom");
-                    fZoom = findField(sc, "zoom");
-                    fZooms = findField(sc, "zooms");
+        if (xaeroInstance != null) {
+            try {
+                mGetSettings = findMethod(xaeroInstance.getClass(), "getSettings");
+                if (mGetSettings != null) {
+                    Object settings = mGetSettings.invoke(xaeroInstance);
+                    if (settings != null) {
+                        Class<?> sc = settings.getClass();
+                        mGetMinimap = findMethod(sc, "getMinimap");
+                        fHideMinimap = findField(sc, "minimap");
+                        mGetMinimapSize = findMethod(sc, "getMinimapSize");
+                        fMinimapSize = findField(sc, "minimapSize");
+                        mGetMinimapScale = findMethod(sc, "getMinimapScale");
+                        fMinimapScale = findField(sc, "minimapScale");
+                        mGetMinimapShape = findMethod(sc, "getMinimapShape");
+                        fMinimapShape = findField(sc, "minimapShape");
+                        fLockNorth = findField(sc, "lockNorth");
+                        mGetLockNorth0 = findMethod(sc, "getLockNorth");
+                        mGetZoom = findMethod(sc, "getZoom");
+                        fZoom = findField(sc, "zoom");
+                        fZooms = findField(sc, "zooms");
+                    }
                 }
-            }
-        } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {}
+        }
+
+        // Проверка на увеличенную карту (удержание Z в Xaero) — чтобы иконки не висели в углу поверх большой карты
+        for (String sessClsName : new String[]{
+                "xaero.common.XaeroMinimapSession",
+                "xaero.hud.minimap.BuiltInHudModules"
+        }) {
+            try {
+                Class<?> sc = Class.forName(sessClsName);
+                Method cur = findMethod(sc, "getCurrentSession");
+                if (cur != null) {
+                    mSessionGetCurrent = cur;
+                    mSessionGetProcessor = findMethod(sc, "getMinimapProcessor");
+                    break;
+                }
+            } catch (Throwable ignored) {}
+        }
     }
 
     private static Object locateXaeroInstance() {
-        String[] classNames = {
+        // 1. Самый надёжный способ в Forge 1.20.1 — напрямую через ModList!
+        for (String modId : new String[]{"xaerominimap", "xaerominimapfair"}) {
+            try {
+                Optional<?> opt = ModList.get().getModObjectById(modId);
+                if (opt.isPresent()) return opt.get();
+            } catch (Throwable ignored) {}
+        }
+        // 2. Резервный поиск по классам Xaero 23.x–25.x
+        for (String clsName : new String[]{
                 "xaero.minimap.XaeroMinimap",
                 "xaero.common.HudMod",
                 "xaero.hud.HudMod"
-        };
-        for (String clsName : classNames) {
+        }) {
             try {
                 Class<?> cls = Class.forName(clsName);
                 Method getInst = findMethod(cls, "getInstance");
-                if (getInst != null) {
+                if (getInst != null && Modifier.isStatic(getInst.getModifiers())) {
                     Object inst = getInst.invoke(null);
                     if (inst != null) return inst;
                 }
                 for (String fn : new String[]{"instance", "INSTANCE"}) {
                     Field f = findField(cls, fn);
-                    if (f != null) {
+                    if (f != null && Modifier.isStatic(f.getModifiers())) {
                         Object inst = f.get(null);
                         if (inst != null) return inst;
                     }
@@ -140,6 +166,24 @@ public class XaeroMinimapOverlay {
         return null;
     }
 
+    private static boolean isXaeroEnlarged() {
+        if (mSessionGetCurrent == null || mSessionGetProcessor == null) return false;
+        try {
+            Object session = mSessionGetCurrent.invoke(null);
+            if (session == null) return false;
+            Object proc = mSessionGetProcessor.invoke(session);
+            if (proc == null) return false;
+            if (mProcIsEnlarged == null) {
+                mProcIsEnlarged = findMethod(proc.getClass(), "isEnlargedMap");
+            }
+            if (mProcIsEnlarged != null) {
+                Object res = mProcIsEnlarged.invoke(proc);
+                if (res instanceof Boolean b) return b;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRenderGuiPost(RenderGuiEvent.Post event) {
         ensureInit();
@@ -150,15 +194,17 @@ public class XaeroMinimapOverlay {
         if (player == null || mc.level == null || mc.options.hideGui) return;
         if (CutsceneAndHudHandler.isAnyCutsceneRunningFast()) return;
         if (ClientDropState.lootShopXs.length == 0 && ClientDropState.lootBoxXs.length == 0) return;
+        if (isXaeroEnlarged()) return;
 
         double guiScale = Math.max(1.0, mc.getWindow().getGuiScale());
 
-        // Дефолтные параметры Xaero's Minimap 1.20.1 (квадратная миникарта в левом верхнем углу, Lock North)
+        // Точные значения по умолчанию Xaero's Minimap 1.20.1:
+        // размер 180 (на 1080p при guiScale 3 = 270 нативных = 90 GUI px), вращение ВКЛ (lockNorth = false), zoom = 1.0!
         int rawMinimapSize = 180;
         double minimapScale = 0.0; // 0 = Auto (равен guiScale)
         int shape = 0;             // 0 = квадрат, 1 = круг
-        boolean lockNorth = true;
-        double zoom = 2.0;
+        boolean lockNorth = false; // ВАЖНО: в Xaero карта по умолчанию ВРАЩАЕТСЯ!
+        double zoom = 1.0;         // Базовый масштаб Xaero (1.0x = 0.5 GUI px/блок при Auto)
         boolean enabled = true;
 
         try {
@@ -198,14 +244,12 @@ public class XaeroMinimapOverlay {
                         if (sh instanceof Number n) shape = n.intValue();
                     }
 
-                    if (mGetLockNorth2 != null) {
-                        Object ln = mGetLockNorth2.invoke(settings, rawMinimapSize, shape);
+                    // Читаем именно пользовательский флаг lockNorth (без ложного true из getLockNorth(size, shape)!)
+                    if (fLockNorth != null) {
+                        Object ln = fLockNorth.get(settings);
                         if (ln instanceof Boolean b) lockNorth = b;
                     } else if (mGetLockNorth0 != null) {
                         Object ln = mGetLockNorth0.invoke(settings);
-                        if (ln instanceof Boolean b) lockNorth = b;
-                    } else if (fLockNorth != null) {
-                        Object ln = fLockNorth.get(settings);
                         if (ln instanceof Boolean b) lockNorth = b;
                     }
 
@@ -219,7 +263,9 @@ public class XaeroMinimapOverlay {
                     }
                     if (!gotZoom && fZoom != null && fZooms != null) {
                         Object zIdxObj = fZoom.get(settings);
-                        Object zArrObj = fZooms.get(settings);
+                        Object zArrObj = Modifier.isStatic(fZooms.getModifiers())
+                                ? fZooms.get(null)
+                                : fZooms.get(settings);
                         if (zIdxObj instanceof Number zIdxNum) {
                             int zIdx = zIdxNum.intValue();
                             if (zArrObj instanceof double[] dArr && zIdx >= 0 && zIdx < dArr.length) {
@@ -235,7 +281,9 @@ public class XaeroMinimapOverlay {
 
         if (!enabled) return;
 
-        // Точный перевод размеров и масштаба Xaero's Minimap в GUI-пиксели!
+        // Точный перевод размеров и зума Xaero's Minimap в GUI-пиксели (проверено по 1080p скриншоту):
+        // 180 единиц Xaero * 0.5 * (effScale / guiScale) = 90 GUI px (270 нативных px при guiScale=3).
+        // 1 блок мира = zoom * 0.5 * (effScale / guiScale) GUI px!
         double effScale = (minimapScale > 0.0) ? minimapScale : guiScale;
         double scaleRatio = effScale / guiScale;
         float mapSizeGui = (float) ((rawMinimapSize * 0.5) * scaleRatio);
@@ -245,16 +293,15 @@ public class XaeroMinimapOverlay {
         float halfInner = mapSizeGui * 0.5F - 4.0F;
         if (halfInner < 12.0F) return;
 
-        // 1 блок мира = (zoom / 2) * (effScale / guiScale) GUI-пикселей на миникарте Xaero!
         double pxPerBlock = Math.max(0.10, (zoom * 0.5) * scaleRatio);
 
         float pt = event.getPartialTick();
         double playerX = Mth.lerp(pt, player.xo, player.getX());
         double playerZ = Mth.lerp(pt, player.zo, player.getZ());
 
-        // Для вращающейся миникарты (lockNorth == false):
-        // В MC взгляд игрока: forward = (-sin(yaw), +cos(yaw)), right = (-cos(yaw), -sin(yaw)).
-        // На экране вверх = -sy, вправо = +sx -> sx = -dx*cos - dz*sin, sy = dx*sin - dz*cos!
+        // Матрица вращения вокруг игрока:
+        // - При lockNorth == true: Восток (+X) -> право, Юг (+Z) -> низ, Север (-Z) -> верх.
+        // - При lockNorth == false (вращающаяся карта): направление взгляда игрока -> строго ВВЕРХ (-sy)!
         double yawRad = lockNorth ? 0.0 : Math.toRadians(Mth.rotLerp(pt, player.yRotO, player.getYRot()));
         double cosY = Math.cos(yawRad);
         double sinY = Math.sin(yawRad);
@@ -280,7 +327,7 @@ public class XaeroMinimapOverlay {
                     crateDrawSize, crateDrawSize, 0.0F, 0.0F, 16, 16, 16, 16);
         }
 
-        // 2. Станции покупок — значок тележки из магазина
+        // 2. Станции покупок — значок тележки магазина
         int shopDrawSize = 10;
         int shopHalf = shopDrawSize / 2;
         int[] sXs = ClientDropState.lootShopXs;
