@@ -20,9 +20,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
@@ -50,6 +54,7 @@ public class GasZoneManager {
     public static double cfgCenterZ = 0.0;
     private static final Map<UUID, Integer> RESPAWN_GAS_GRACE = new HashMap<>();
     private static final Random RESPAWN_RNG = new Random();
+    private static final List<double[]> RECENT_RESPAWNS = new ArrayList<>(); // {x, z, gameTime}
     public static float cfgStartRadius = 260.0F;
     public static float cfgFinalRadius = 0.0F;
     public static int cfgTotalStages = 4;
@@ -448,14 +453,16 @@ public class GasZoneManager {
 
 
     /**
-     * Безопасное возрождение внутри зоны: при смерти во время активной газовой зоны
-     * игрок гарантированно появляется внутри безопасного круга (а не за его пределами в газе)!
+     * Случайное безопасное возрождение внутри зоны вдали от остальных игроков (v3.7.2):
+     * - ВСЕГДА выбирает новую случайную точку по всей площади безопасного круга (а не центр / спавн мира!),
+     * - Держит дистанцию от всех живых игроков и от недавних точек спавна (даже если умерли одновременно!).
      */
     @SubscribeEvent
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (!active || activeLevel == null) return;
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
-        if (TeamManager.isEliminatedSpectator(sp.getUUID()) || GulagManager.isInGulag(sp.getUUID()) || GulagManager.isInsideGulagLocation(sp.getX(), sp.getY(), sp.getZ())) return;
+        if (TeamManager.isEliminatedSpectator(sp.getUUID()) || GulagManager.isInGulag(sp.getUUID())
+                || GulagManager.isInsideGulagLocation(sp.getX(), sp.getY(), sp.getZ())) return;
 
         // Сразу синхронизируем состояние зоны новому клиенту после респавна
         ModMessages.sendToPlayer(new SyncGasZoneS2CPacket(
@@ -466,63 +473,128 @@ public class GasZoneManager {
         // Даём 4 секунды краткой защиты от газа при возрождении
         RESPAWN_GAS_GRACE.put(sp.getUUID(), 80);
 
-        // Проверяем, оказался ли игрок за зоной (или слишком близко к краю наступающего газа)
-        boolean wrongDim = (sp.level() != activeLevel);
-        double distFromCenter = Math.hypot(sp.getX() - centerX, sp.getZ() - centerZ);
-        double safeMargin = Math.min(14.0, currentRadius * 0.25);
-        boolean outsideSafe = wrongDim || (currentRadius <= 6.0 ? distFromCenter > 4.0 : distFromCenter > (currentRadius - safeMargin));
+        double[] safeCoords = findSafePointInsideZoneAwayFromPlayers(activeLevel, sp);
+        double sx = safeCoords[0];
+        double sy = safeCoords[1];
+        double sz = safeCoords[2];
 
-        if (outsideSafe) {
-            double[] safeCoords = findSafePointInsideZone(activeLevel);
-            double sx = safeCoords[0];
-            double sy = safeCoords[1];
-            double sz = safeCoords[2];
+        // Телепортируем сразу в выбранную случайную безопасную точку и подтверждаем на следующем тике!
+        sp.teleportTo(activeLevel, sx, sy, sz, sp.getYRot(), sp.getXRot());
+        sp.fallDistance = 0.0F;
+        sp.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 60, 2, false, false, true));
 
-            // Телепортируем сразу и дополнительно подтверждаем на следующем тике сервера
-            sp.teleportTo(activeLevel, sx, sy, sz, sp.getYRot(), sp.getXRot());
-            sp.fallDistance = 0.0F;
-            sp.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 60, 2, false, false, true));
-
-            activeLevel.getServer().execute(() -> {
-                if (sp.isAlive() && active && activeLevel != null) {
-                    double checkDist = Math.hypot(sp.getX() - centerX, sp.getZ() - centerZ);
-                    if (sp.level() != activeLevel || checkDist > Math.max(4.0, currentRadius - 2.0)) {
-                        sp.teleportTo(activeLevel, sx, sy, sz, sp.getYRot(), sp.getXRot());
-                        sp.fallDistance = 0.0F;
-                    }
-                    sp.displayClientMessage(Component.literal("§a[БЕЗОПАСНАЯ ЗОНА] §fВы возродились внутри безопасной зоны!"), true);
+        activeLevel.getServer().execute(() -> {
+            if (sp.isAlive() && active && activeLevel != null
+                    && !TeamManager.isEliminatedSpectator(sp.getUUID())
+                    && !GulagManager.isInGulag(sp.getUUID())) {
+                double movedFromTarget = Math.hypot(sp.getX() - sx, sp.getZ() - sz);
+                if (sp.level() != activeLevel || movedFromTarget > 3.5) {
+                    sp.teleportTo(activeLevel, sx, sy, sz, sp.getYRot(), sp.getXRot());
+                    sp.fallDistance = 0.0F;
                 }
-            });
-        }
+                sp.displayClientMessage(Component.literal("§a[ВОЗРОЖДЕНИЕ] §fСлучайная безопасная точка в зоне (вдали от игроков)!"), true);
+            }
+        });
     }
 
     public static double[] findSafePointInsideZone(ServerLevel level) {
-        double maxSpawnR = currentRadius > 16.0 ? Math.min(currentRadius * 0.55, currentRadius - 12.0) : Math.max(0.0, currentRadius * 0.35);
+        return findSafePointInsideZoneAwayFromPlayers(level, null);
+    }
 
-        for (int attempt = 0; attempt < 10; attempt++) {
-            double angle = RESPAWN_RNG.nextDouble() * Math.PI * 2.0;
-            double r = (attempt == 9) ? 0.0 : RESPAWN_RNG.nextDouble() * maxSpawnR;
-            double tx = centerX + Math.cos(angle) * r;
-            double tz = centerZ + Math.sin(angle) * r;
+    public static double[] findSafePointInsideZoneAwayFromPlayers(ServerLevel level, ServerPlayer respawning) {
+        long nowTick = level.getGameTime();
+        RECENT_RESPAWNS.removeIf(entry -> (nowTick - (long) entry[2]) > 200L);
 
-            int bx = Mth.floor(tx);
-            int bz = Mth.floor(tz);
-            level.getChunk(bx >> 4, bz >> 4);
-            int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-            if (surfaceY <= level.getMinBuildHeight() + 2) continue;
-
-            BlockPos groundPos = new BlockPos(bx, surfaceY - 1, bz);
-            if (level.getBlockState(groundPos).is(Blocks.LAVA) || level.getBlockState(groundPos).is(Blocks.MAGMA_BLOCK)) {
-                continue;
-            }
-            return new double[]{bx + 0.5, surfaceY + 0.25, bz + 0.5};
+        // Собираем координаты всех остальных живых игроков (кроме ГУЛАГа и наблюдателей) + недавних спавнов
+        List<double[]> avoidPoints = new ArrayList<>();
+        for (ServerPlayer other : level.players()) {
+            if (respawning != null && other.getUUID().equals(respawning.getUUID())) continue;
+            if (!other.isAlive() || other.isSpectator()) continue;
+            if (GulagManager.isInGulag(other.getUUID()) || GulagManager.isInsideGulagLocation(other.getX(), other.getY(), other.getZ())) continue;
+            avoidPoints.add(new double[]{other.getX(), other.getZ()});
+        }
+        for (double[] recent : RECENT_RESPAWNS) {
+            avoidPoints.add(new double[]{recent[0], recent[1]});
         }
 
-        int cx = Mth.floor(centerX);
-        int cz = Mth.floor(centerZ);
-        level.getChunk(cx >> 4, cz >> 4);
-        int cy = Math.max(level.getMinBuildHeight() + 10, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cx, cz));
-        return new double[]{cx + 0.5, cy + 0.5, cz + 0.5};
+        double maxSpawnR;
+        if (currentRadius > 20.0F) {
+            maxSpawnR = Math.min(currentRadius * 0.85, currentRadius - 10.0);
+        } else if (currentRadius > 6.0F) {
+            maxSpawnR = currentRadius * 0.70;
+        } else {
+            maxSpawnR = Math.max(0.0, currentRadius * 0.50);
+        }
+
+        // Целевая безопасная дистанция от других игроков (пропорциональна размеру круга, до 56 блоков!)
+        double targetMinDist = Mth.clamp(currentRadius * 0.38, 12.0, 56.0);
+        double targetMinDistSq = targetMinDist * targetMinDist;
+
+        List<double[]> idealCandidates = new ArrayList<>();
+        double[] farthestFallback = null;
+        double farthestDistSq = -1.0;
+
+        for (int attempt = 0; attempt < 40; attempt++) {
+            double angle = RESPAWN_RNG.nextDouble() * Math.PI * 2.0;
+            // sqrt(rand) даёт равномерный разброс по всей площади круга без сваливания в центр!
+            double r = Math.sqrt(RESPAWN_RNG.nextDouble()) * maxSpawnR;
+            int bx = Mth.floor(centerX + Math.cos(angle) * r);
+            int bz = Mth.floor(centerZ + Math.sin(angle) * r);
+
+            level.getChunk(bx >> 4, bz >> 4);
+            int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+            if (surfaceY <= level.getMinBuildHeight() + 2 || surfaceY >= level.getMaxBuildHeight() - 4) continue;
+
+            double cx = bx + 0.5;
+            double cy = surfaceY + 0.25;
+            double cz = bz + 0.5;
+
+            if (GulagManager.isInsideGulagLocation(cx, cy, cz)) continue;
+
+            BlockPos groundPos = new BlockPos(bx, surfaceY - 1, bz);
+            BlockState groundSt = level.getBlockState(groundPos);
+            if (!groundSt.getFluidState().isEmpty() || groundSt.isAir()
+                    || groundSt.is(Blocks.LAVA) || groundSt.is(Blocks.MAGMA_BLOCK)
+                    || groundSt.is(Blocks.CACTUS) || groundSt.is(BlockTags.LEAVES)) {
+                continue;
+            }
+            BlockPos feetPos = new BlockPos(bx, surfaceY, bz);
+            if (!level.getBlockState(feetPos).getFluidState().isEmpty()) continue;
+
+            double minDistSq = Double.MAX_VALUE;
+            for (double[] ap : avoidPoints) {
+                double dx = cx - ap[0];
+                double dz = cz - ap[1];
+                double dSq = dx * dx + dz * dz;
+                if (dSq < minDistSq) minDistSq = dSq;
+            }
+
+            double[] pt = new double[]{cx, cy, cz};
+            if (minDistSq >= targetMinDistSq) {
+                idealCandidates.add(pt);
+                if (idealCandidates.size() >= 8) break;
+            }
+            if (minDistSq > farthestDistSq) {
+                farthestDistSq = minDistSq;
+                farthestFallback = pt;
+            }
+        }
+
+        double[] chosen;
+        if (!idealCandidates.isEmpty()) {
+            chosen = idealCandidates.get(RESPAWN_RNG.nextInt(idealCandidates.size()));
+        } else if (farthestFallback != null) {
+            chosen = farthestFallback;
+        } else {
+            int cx = Mth.floor(centerX);
+            int cz = Mth.floor(centerZ);
+            level.getChunk(cx >> 4, cz >> 4);
+            int cy = Math.max(level.getMinBuildHeight() + 10, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cx, cz));
+            chosen = new double[]{cx + 0.5, cy + 0.5, cz + 0.5};
+        }
+
+        RECENT_RESPAWNS.add(new double[]{chosen[0], chosen[2], (double) nowTick});
+        return chosen;
     }
 
     @SubscribeEvent
