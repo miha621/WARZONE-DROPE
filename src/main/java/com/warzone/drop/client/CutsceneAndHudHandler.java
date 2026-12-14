@@ -2,6 +2,7 @@ package com.warzone.drop.client;
 
 import com.warzone.drop.WarzoneDropMod;
 import com.warzone.drop.client.syringe.SelfReviveItemRenderer;
+import com.warzone.drop.client.watch.WristwatchAnimHandler;
 import com.warzone.drop.data.DropManager;
 import com.warzone.drop.data.GulagManager;
 import com.warzone.drop.data.TeamManager;
@@ -37,6 +38,7 @@ import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.ComputeFovModifierEvent;
 import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
+import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.client.event.RenderArmEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
@@ -637,6 +639,12 @@ public class CutsceneAndHudHandler {
     public static void onRenderGuiOverlayPre(RenderGuiOverlayEvent.Pre event) {
         if (isAnyCutsceneRunning(Minecraft.getInstance())) {
             event.setCanceled(true);
+            return;
+        }
+        // Скрываем ванильный прицел (+) во время осмотра тактического браслета!
+        if (WristwatchAnimHandler.isInspecting()
+                && event.getOverlay().id().equals(VanillaGuiOverlay.CROSSHAIR.id())) {
+            event.setCanceled(true);
         }
     }
 
@@ -880,10 +888,9 @@ public class CutsceneAndHudHandler {
             renderUavMinimap(mc, g, player, w - 88, 10, 78);
         }
 
-        // 5. СПИСОК СВОЕЙ КОМАНДЫ В ЛЕВОМ НИЖНЕМ УГЛУ + ЧУТЬ ВЫШЕ НЕГО ФАЗА ЗОНЫ И ДИСТАНЦИЯ В МЕТРАХ!
-        int rosterTopY = renderTeamRosterBottomLeft(mc, g, player, h);
+        // 5. Инфа о команде и жизнях теперь на 3D-браслете [B]! Внизу слева оставляем только таймер/метры зоны при активном газе
         if (ClientDropState.zoneActive) {
-            renderZonePhaseAboveRoster(mc, g, player, curR, rosterTopY);
+            renderZonePhaseAboveRoster(mc, g, player, curR, h - 6);
         }
 
         // 6. ТАБЛИЧКА КИЛЛОВ СПРАВА ПО ЦЕНТРУ КРАЯ МОНИТОРА!
@@ -984,73 +991,6 @@ public class CutsceneAndHudHandler {
             g.renderOutline(fx - 1, fy - 1, fw + 2, fh + 2, 0xFFFFE264);
             g.drawCenteredString(mc.font, String.format("§eЗАХВАТ ФЛАГА: §f%.0f%%", ClientDropState.gulagFlagProgress * 100.0F), cx, fy + 10, 0xFFFFFF);
         }
-    }
-
-    private static int renderTeamRosterBottomLeft(Minecraft mc, GuiGraphics g, LocalPlayer local, int h) {
-        int myTeam = ClientDropState.getPlayerTeam(local.getUUID());
-        if (myTeam <= 0 && !ClientDropState.matchActive) return h - 10;
-
-        List<UUID> members = new ArrayList<>();
-        if (myTeam > 0) {
-            members.add(local.getUUID());
-            for (Map.Entry<UUID, Integer> e : ClientDropState.PLAYER_TEAMS.entrySet()) {
-                if (e.getValue() == myTeam && !e.getKey().equals(local.getUUID())) {
-                    members.add(e.getKey());
-                }
-            }
-        } else {
-            members.add(local.getUUID());
-        }
-
-        int rowH = 12;
-        int boxW = 148;
-        int boxH = 18 + members.size() * rowH;
-        int bx = 10;
-        int by = h - boxH - 10;
-
-        int borderCol = (myTeam >= 1 && myTeam <= TeamManager.MAX_TEAMS)
-                ? (0xFF000000 | TeamManager.TEAM_RGB[myTeam]) : 0xFF42E078;
-        String tc = (myTeam >= 1 && myTeam <= TeamManager.MAX_TEAMS)
-                ? TeamManager.TEAM_FORMATS[myTeam].toString() : "§a";
-
-        g.fill(bx, by, bx + boxW, by + boxH, 0xBB081016);
-        g.renderOutline(bx, by, boxW, boxH, borderCol);
-        String header = myTeam > 0
-                ? (tc + "★ КОМАНДА #" + myTeam + " §7(" + members.size() + "/" + ClientDropState.maxTeamSize + ")")
-                : "§a★ ОТРЯД (СОЛО)";
-        g.drawString(mc.font, header, bx + 5, by + 4, 0xFFFFFF);
-
-        int ry = by + 16;
-        for (UUID uid : members) {
-            String name = uid.equals(local.getUUID())
-                    ? local.getGameProfile().getName()
-                    : ClientDropState.PLAYER_NAMES.getOrDefault(uid, "Игрок");
-            if (name.length() > 11) name = name.substring(0, 11);
-
-            boolean isSpec = ClientDropState.isEliminatedSpectator(uid);
-            boolean isDowned = false;
-            if (mc.level != null) {
-                Player pl = mc.level.getPlayerByUUID(uid);
-                if (pl != null) isDowned = ClientDropState.isPlayerDowned(pl.getId());
-            }
-
-            int lives = ClientDropState.getPlayerLives(uid);
-            String status;
-            if (isSpec) {
-                status = "§c☠ ГУЛАГ";
-            } else if (isDowned) {
-                status = "§c✚ НОК";
-            } else {
-                status = "§c♥§f" + lives;
-            }
-
-            String nameCol = isSpec ? "§7" : (uid.equals(local.getUUID()) ? "§f" : tc);
-            g.drawString(mc.font, nameCol + name, bx + 5, ry, 0xFFFFFF);
-            int sw = mc.font.width(status);
-            g.drawString(mc.font, status, bx + boxW - sw - 5, ry, 0xFFFFFF);
-            ry += rowH;
-        }
-        return by;
     }
 
     private static void renderZonePhaseAboveRoster(Minecraft mc, GuiGraphics g, LocalPlayer player, float curR, int rosterTopY) {
