@@ -20,7 +20,7 @@ import java.lang.reflect.Modifier;
 import java.util.Optional;
 
 /**
- * Точная синхронизация значков с Xaero's Minimap 1.20.1 (Warzone v3.7.2):
+ * Точная синхронизация значков с Xaero's Minimap 1.20.1 (Warzone v3.7.3):
  * - Берёт живой объект мода напрямую из Forge ModList (поддержка всех сборок Xaero 23.x–25.x).
  * - Корректно читает lockNorth напрямую из поля настроек (по умолчанию false — вращающаяся карта!),
  *   размер minimapSize, масштаб minimapScale, реальный зум (static/instance double[]/float[]) и enlargedMap!
@@ -282,11 +282,11 @@ public class XaeroMinimapOverlay {
         if (!enabled) return;
 
         // Точный перевод размеров и зума Xaero's Minimap в GUI-пиксели (проверено по 1080p скриншоту):
-        // 180 единиц Xaero * 0.5 * (effScale / guiScale) = 90 GUI px (270 нативных px при guiScale=3).
+        // 180 единиц Xaero * 0.5 = 90 GUI px (270 нативных px при guiScale=3, центр 49.0 GUI = 147 нативных px!).
         // 1 блок мира = zoom * 0.5 * (effScale / guiScale) GUI px!
         double effScale = (minimapScale > 0.0) ? minimapScale : guiScale;
         double scaleRatio = effScale / guiScale;
-        float mapSizeGui = (float) ((rawMinimapSize * 0.5) * scaleRatio);
+        float mapSizeGui = (float) (rawMinimapSize * 0.5);
         float marginGui = 4.0F;
         float centerX = marginGui + mapSizeGui * 0.5F;
         float centerY = marginGui + mapSizeGui * 0.5F;
